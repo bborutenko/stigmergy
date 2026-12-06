@@ -1,0 +1,43 @@
+from uuid import uuid4
+
+from . import prompts as pr
+
+from deepagents import (
+    GeneralPurposeSubagentProfile,
+    HarnessProfile,
+    create_deep_agent,
+    register_harness_profile,
+)
+from langchain.chat_models import init_chat_model
+from langchain.agents.middleware import TodoListMiddleware
+from langgraph.checkpoint.memory import MemorySaver
+
+from settings import st
+from planner.tools import fetch_url, run_query, search, ask_human
+
+# Trim the deepagents built-ins down to what a planner actually needs:
+# no recursive file deletion, no shell execution, no subagent spawning.
+# Registered under the provider key so it applies to every model on this provider.
+register_harness_profile(
+    st.API_PROVIDER,
+    HarnessProfile(
+        excluded_tools=frozenset({"delete", "execute"}),
+        general_purpose_subagent=GeneralPurposeSubagentProfile(enabled=False),
+    ),
+)
+
+memory = MemorySaver()
+
+# create_deep_agent automatically adds the built-in filesystem tools
+# (ls, read_file, write_file, edit_file, glob, grep — see the profile
+# above for what is excluded), so the custom tools below only cover
+# what those cannot do.
+# The model is initialized explicitly so the API key from settings is passed
+# through (pydantic-settings does not export .env into os.environ).
+planner = create_deep_agent(
+    model=init_chat_model(st.planner_model, api_key=st.API_KEY),
+    system_prompt=pr.SYSTEM_PROMPT,
+    tools=[search, fetch_url, run_query, ask_human],
+    checkpointer=memory,
+    middleware=[TodoListMiddleware()]
+)

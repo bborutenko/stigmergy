@@ -1,0 +1,20 @@
+[project]
+name = "stigmergy"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.14"
+dependencies = [
+    "deepagents>=0.7.45",
+    "httpx>=0.28.1",
+    "langchain>=1.5.2",
+    "langgraph>=1.2.25",
+    "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.4",
+]
+
+[project.optional-dependencies]
+providers = [
+    "langchain-openrouter>=0.3.0",
+]
+
