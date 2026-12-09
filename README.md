@@ -45,11 +45,13 @@ Full architecture, concepts, component deep dives and contracts live in **[`docs
 
 ```
 src/
-  main.py        # entry point (PlannerApp TUI)
+  main.py        # entry point: StigmergyApp — wires the TUI to the graph
+  tui/           # terminal UI package
+    app.py       #   TUIApp — app-agnostic Textual shell
+    stream.py    #   stream rendering (line buffering, tool/interrupt formatting)
   planner/       # planner agent (agents.py, prompts.py, tools.py)
   judger/        # placeholder package (planned)
   settings.py    # configuration via pydantic-settings
-  tui.py         # app-agnostic terminal UI layer
 ```
 
 ## Getting started

@@ -1,6 +1,6 @@
 # TUI
 
-> Path: **`src/tui.py`** + **`src/main.py`** · Textual terminal interface
+> Path: **`src/tui/`** (`app.py`, `stream.py`) + **`src/main.py`** · Textual terminal interface
 
 **Status:** the **planner TUI is implemented**. The multi-agent run view described at the
 end is **(planned)**.
@@ -14,14 +14,19 @@ for the **Planner** agent: you type a goal, the planner streams its reasoning, c
 tools, and — through `ask_human` — can pause and ask you a question, which you answer in
 the same input box.
 
-The design splits an app-agnostic layer from the planner-specific one:
+The design splits an app-agnostic layer, the stream rendering, and the graph wiring:
 
-- **`src/tui.py` — `TUIApp(App)`.** App-agnostic terminal shell: a `RichLog` chat area, a
+- **`src/tui/app.py` — `TUIApp(App)`.** App-agnostic terminal shell: a `RichLog` chat area, a
   header, a bottom composer (status line + input), and a footer. Exposes
   `write_user` / `write_agent` / `write_error` / `write_system`, `set_status(text)` and
   `set_input_enabled(enabled, placeholder)`. Takes an `on_message` handler.
-- **`src/main.py` — `PlannerApp(TUIApp)`.** The planner-specific subclass: it owns the
-  agent, the `thread_id`, the interrupt/resume mode switch, and the streaming worker.
+- **`src/tui/stream.py` — stream rendering.** Turns LangGraph output into chat lines on the
+  worker thread: `StreamWriter` buffers tokens into whole lines, `get_field` / `preview` /
+  `message_text` normalise messages and tool payloads, `format_interrupt` renders the
+  `ask_human` question.
+- **`src/main.py` — `StigmergyApp(TUIApp)`.** The wiring class: it owns the agent, the
+  `thread_id`, the interrupt/resume mode switch, and the streaming worker. It is named for
+  the whole system rather than the planner, since the builder and judger join the same run.
 
 ---
 
@@ -35,7 +40,8 @@ The Textual event loop stays free. The LangGraph planner runs in a worker thread
 - `invoke()` is never called on the event loop.
 
 Tool calls are announced as `→ name(args)`; completed `ToolMessage`s are summarised as
-`← tool: result`. Streaming text is buffered into whole lines by `_StreamWriter`.
+`← tool: result`. Streaming text is buffered into whole lines by `StreamWriter`
+(`src/tui/stream.py`).
 
 ---
 
@@ -85,7 +91,7 @@ the planner chat:
   attempt number.
 
 The app-agnostic `TUIApp` layer is what makes this additive: the new panels are built on
-the same streaming/status primitives, and `PlannerApp` becomes one of several app
+the same streaming/status primitives, and `StigmergyApp` becomes one of several app
 surfaces.
 
 ---
@@ -94,7 +100,7 @@ surfaces.
 
 **Implemented today**
 
-- `TUIApp` shell and `PlannerApp` planner chat.
+- `TUIApp` shell and `StigmergyApp` planner chat.
 - Threaded streaming, tool-call rendering, interrupt/resume, error containment.
 - Responsive layout verified at several window sizes; `textual>=8.2.8` dependency.
 - Run command: `uv run python src/main.py`.

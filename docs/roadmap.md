@@ -20,7 +20,7 @@ What exists in the repository today:
 |---|---|---|
 | `src/planner/` | Planner agent on `deepagents`, OpenRouter-backed, with built-in file tools + `search`, `fetch_url`, `run_query`, `ask_human`. | implemented |
 | `src/planner/prompts.py` | Planner system prompt (GOAL/STEPS/NOTES output). | implemented |
-| `src/tui.py` + `src/main.py` | Textual terminal UI for the planner, threaded runs, interrupt/resume. | implemented |
+| `src/tui/` (`app.py`, `stream.py`) + `src/main.py` | Textual terminal UI for the planner, threaded runs, interrupt/resume. | implemented |
 | `src/judger/` | Empty placeholder package (four empty files). | placeholder |
 | `src/settings.py` | Provider/model/API-key configuration from `.env`. | implemented |
 

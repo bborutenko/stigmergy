@@ -1,7 +1,7 @@
-"""Stigmergy TUI — the terminal layer, separated from the agent logic.
+"""Stigmergy TUI shell — the terminal layer, separated from the agent logic.
 
 Terminal I/O only: widgets, output helpers and input dispatch. The application
-(the planner wiring in main.py) subclasses TUIApp, supplies its own message
+(the graph wiring in main.py) subclasses TUIApp, supplies its own message
 handler, and renders results through write_agent / write_error.
 """
 

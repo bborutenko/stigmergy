@@ -6,7 +6,7 @@ into a single agent see `components/*.md`, and for the exact data contracts see
 `contracts/interfaces.md`.
 
 **Status:** Target architecture. The repository currently implements only the
-**Planner** agent (`src/planner/`) and its **terminal UI** (`src/tui.py`,
+**Planner** agent (`src/planner/`) and its **terminal UI** (`src/tui/`,
 `src/main.py`); the **Builder**, **Judger** and **General** agents, the static
 orchestrating graph, the dynamic-graph runtime, the sandbox and the SQLite store are
 marked **(planned)** throughout. The glossary and the contracts are the authoritative
@@ -291,7 +291,7 @@ deferred (`roadmap.md`, `ADR-4`).
 |---|---|---|
 | Planner | **implemented** (`src/planner/`) | add structured `Plan` output + SQLite persistence |
 | Planner tools | **implemented** (`search`, `fetch_url`, `run_query`, `ask_human` + built-ins) | unchanged |
-| TUI | **implemented** (`src/tui.py`, `src/main.py`) | add builder/judger/run views |
+| TUI | **implemented** (`src/tui/app.py`, `src/tui/stream.py`, `src/main.py`) | add builder/judger/run views |
 | Static graph | — | **planned** (`planner_builder` → `judger`, loop) |
 | Builder | — | **planned** (`GraphSpec` compile + run + budget) |
 | Judger | placeholder package (`src/judger/`, empty) | **planned** (validation + verdict) |
