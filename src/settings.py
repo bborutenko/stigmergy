@@ -8,6 +8,7 @@ class Settings(BaseSettings):
     PLANNER_MODEL: str
     GENERAL_MODEL: str
     BUILDER_MODEL: str
+    JUDGER_MODEL: str
     API_PROVIDER: str
     API_KEY: str
 
@@ -31,6 +32,11 @@ class Settings(BaseSettings):
     def builder_model(self) -> str:
         # The Builder writes graph.py, so it can use a stronger model
         return self.API_PROVIDER + ":" + self.BUILDER_MODEL
+
+    @property
+    def judger_model(self) -> str:
+        # The Judger validates the whole run against the plan
+        return self.API_PROVIDER + ":" + self.JUDGER_MODEL
 
 
 st = Settings()

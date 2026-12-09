@@ -15,6 +15,7 @@ def _settings(**overrides: object):
         "PLANNER_MODEL": "planner/model",
         "GENERAL_MODEL": "general/model",
         "BUILDER_MODEL": "builder/model",
+        "JUDGER_MODEL": "judger/model",
         "API_PROVIDER": "testprovider",
         "API_KEY": "offline-test-key",
     }
@@ -32,6 +33,7 @@ def _full_env(monkeypatch: pytest.MonkeyPatch) -> None:
         "PLANNER_MODEL": "planner/model",
         "GENERAL_MODEL": "general/model",
         "BUILDER_MODEL": "builder/model",
+        "JUDGER_MODEL": "judger/model",
         "API_PROVIDER": "openrouter",
         "API_KEY": "offline-test-key",
     }.items():
@@ -69,3 +71,27 @@ def test_builder_model_joins_provider_and_model() -> None:
     settings = _settings(API_PROVIDER="openrouter", BUILDER_MODEL="deepseek/v4")
     assert settings.builder_model == "openrouter:deepseek/v4"
     assert settings.builder_model == f"{settings.API_PROVIDER}:{settings.BUILDER_MODEL}"
+
+
+def test_judger_model_joins_provider_and_model() -> None:
+    settings = _settings(API_PROVIDER="openrouter", JUDGER_MODEL="deepseek/v4")
+    assert settings.judger_model == "openrouter:deepseek/v4"
+    assert settings.judger_model == f"{settings.API_PROVIDER}:{settings.JUDGER_MODEL}"
+
+
+def test_missing_judger_model_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Disable both the real .env file and the environment so the required field
+    # has no source at all, then assert every other required field is supplied.
+    monkeypatch.delenv("JUDGER_MODEL", raising=False)
+    from settings import Settings
+
+    values = {
+        "PLANNER_MODEL": "planner/model",
+        "GENERAL_MODEL": "general/model",
+        "BUILDER_MODEL": "builder/model",
+        "API_PROVIDER": "testprovider",
+        "API_KEY": "offline-test-key",
+    }
+    with pytest.raises(ValidationError) as excinfo:
+        Settings(_env_file=None, **values)
+    assert "JUDGER_MODEL" in str(excinfo.value)

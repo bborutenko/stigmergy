@@ -4,10 +4,10 @@
 exchange, the tool signatures they call, the static-graph contract, and the SQLite schema.
 Internal helpers belong in the relevant `components/*.md`.
 
-**Status:** `Plan`/`Task`, the dynamic-graph contracts, the BuildFailure record and the
-Builder tools are **implemented** (`src/contracts/`, `src/workflow/`, `src/builder/`).
-`RunReport`, `Verdict`, the static-graph contract and the SQLite schema are
-**(planned)** and labelled as such.
+**Status:** `Plan`/`Task`, the dynamic-graph contracts, the BuildFailure record, the
+Builder tools and the Judger `Verdict` are **implemented** (`src/contracts/`,
+`src/workflow/`, `src/builder/`, `src/judger/`). `RunReport`, the static-graph contract
+and the SQLite schema are **(planned)** and labelled as such.
 
 > **Reference conventions.** Types are given as Python/Pydantic-shaped schemas; JSON
 > examples are illustrative. Status/field names are exact and are reused by the component
@@ -267,13 +267,21 @@ def report_build_failure(reason: str) -> str: ...  # record a BuildFailure
 `run_graph` is **not** available: executing a compiled manifest is deferred. The dry run
 uses deterministic scripted results (`FakeNodeFactory`), never a real provider.
 
-### Judger tools (planned)
+### Judger tools (implemented)
+
+`src/judger/tools.py` builds these four LangChain tools bound to one `JudgerSession`.
+Each returns a JSON string and never raises into the agent loop.
 
 ```python
-def load_tasks(run_id: str) -> list[TaskRecord]: ...
-def load_run_report(run_id: str) -> RunReport: ...
-def read_artifact(path: str) -> str: ...
+def read_plan() -> str: ...                 # the Plan as pretty JSON
+def list_artifacts() -> str: ...            # {"directory", "files"} for the attempt
+def read_artifact(name: str) -> str: ...    # {"content", "truncated", "total_chars"}; bare names only
+def check_coverage(verdict_json: str) -> str: ...  # {"complete", "errors"} for a draft Verdict
 ```
+
+`read_artifact` rejects absolute paths, path separators and `..`, and truncates content at
+20000 characters. The agent also gets `search` and `run_query`; `fetch_url` and
+`ask_human` are not in its set.
 
 ### Planner tools (implemented)
 
@@ -291,23 +299,44 @@ Plus the deepagents built-ins `ls`, `read_file`, `write_file`, `edit_file`, `glo
 
 ---
 
-## 6. `Verdict` (Judger → static graph) — **planned**
+## 6. `Verdict` (Judger → static graph) — **implemented**
 
-Not implemented.
+Model in `src/contracts/verdict.py`; it imports no framework.
 
 ```python
+TaskStatus = Literal["done", "incomplete", "failed"]
+DiscrepancyKind = Literal["incomplete", "acceptance_failed", "evidence_missing"]
+
+class TaskVerdict(BaseModel):
+    task_id: str
+    status: TaskStatus
+    evidence: list[str]
+    detail: str
+
 class Discrepancy(BaseModel):
-    task_id: str | None
-    kind: Literal["incomplete", "acceptance_failed", "condition_failed", "evidence_missing"]
+    task_id: str
+    kind: DiscrepancyKind
     detail: str
 
 class Verdict(BaseModel):
     passed: bool
-    discrepancies: list[Discrepancy] = []
     summary: str
+    per_task: list[TaskVerdict]
+    discrepancies: list[Discrepancy]
 ```
 
-- `passed = true` → the static graph ends with the `RunReport` as the run's result.
+Validation (pydantic; `ToolStrategy(Verdict)` feeds a rejected verdict back to the model):
+
+- a `done` task must have non-empty `evidence` — a verdict without evidence is not
+  evidence-based;
+- `per_task` task ids are unique;
+- `passed` may be true only when every `per_task.status == "done"` and `discrepancies` is
+  empty. `passed = true` with anything else raises.
+
+`JudgerSession.coverage_errors(verdict)` additionally checks that every plan task id
+appears and no unknown id does; the `check_coverage` tool exposes it.
+
+- `passed = true` → the static graph ends with the run's result as the final result.
 - `passed = false` → the verdict is fed back into `planner_builder`, `attempt += 1`.
 
 ---
@@ -444,18 +473,19 @@ and (on loop) `verdict`.
 - **General model:** `st.general_model = f"{st.API_PROVIDER}:{st.GENERAL_MODEL}"`.
 - **Builder model:** `st.builder_model = f"{st.API_PROVIDER}:{st.BUILDER_MODEL}"`. It
   writes `graph.py`, so it is expected to be a stronger model.
+- **Judger model:** `st.judger_model = f"{st.API_PROVIDER}:{st.JUDGER_MODEL}"`.
 - **Provider:** `API_PROVIDER`; model ids are `<provider>:<model>`.
 - **Settings:** `src/settings.py` (`pydantic-settings`, `.env` at the repo root).
-  `PLANNER_MODEL`, `GENERAL_MODEL`, `BUILDER_MODEL`, `API_PROVIDER` and `API_KEY` are
-  required. Build settings: `BUILD_MAX_REPAIRS=5`, `BUILD_MAX_ATTEMPTS=3` (read but not
-  yet consumed — the static graph is planned), `SANDBOX_TIMEOUT_S=20.0`.
+  `PLANNER_MODEL`, `GENERAL_MODEL`, `BUILDER_MODEL`, `JUDGER_MODEL`, `API_PROVIDER` and
+  `API_KEY` are required. Build settings: `BUILD_MAX_REPAIRS=5`, `BUILD_MAX_ATTEMPTS=3`
+  (read but not yet consumed — the static graph is planned), `SANDBOX_TIMEOUT_S=20.0`.
 - **Checkpointer:** `MemorySaver`; any graph invocation needs
   `config={"configurable": {"thread_id": ...}}`.
 - **Planner tool set:** built-ins + `search`, `fetch_url`, `run_query`, `ask_human`.
 - **Builder tool set:** the seven tools in §5; deepagents' filesystem tools remain for
   reading the project.
-
-The Judger model is **(planned)**.
+- **Judger tool set:** the four tools in §5 plus `search` and `run_query`; its
+  `ToolStrategy(Verdict)` makes the final answer the typed verdict.
 
 ---
 

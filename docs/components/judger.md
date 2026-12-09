@@ -1,62 +1,87 @@
 # Judger
 
-> Path: **`src/judger/`** *(placeholder today)* · static-graph node `judger`
+> Path: **`src/judger/`** · static-graph node `judger`
 
-**Status:** **(planned)**. `src/judger/` exists but is an empty placeholder package
-(`agents.py`, `tools.py`, `prompts.py`, `__init__.py` — all empty). This file defines the
-target design.
+**Status:** **partially implemented.** `src/judger/` now has the `Verdict` schema
+(`src/contracts/verdict.py`), a read-only `JudgerSession`, its four tools, the prompt
+policy and the agent factory. The static-graph wiring (`judger → planner_builder`) and
+reading a `RunReport` are **(planned)** — there is no dynamic-graph execution yet, so the
+judger today inspects the plan and the attempt artifacts on disk.
 
 ---
 
 ## What it does
 
 The Judger is the **authority** on whether a run passed. It does not trust the Builder's
-summary. It re-derives success from two sources:
+or a General agent's summary. It re-derives success from two sources:
 
-1. the **original tasks** the Planner persisted to SQLite;
-2. the **`RunReport`** the dynamic graph produced.
+1. the **plan** the run was given, task by task;
+2. the **artifacts** the attempt left on disk, checked against the **real project files**.
 
-It then checks, task by task and condition by condition, whether the run actually met
-what the Planner asked for — and emits a `Verdict`.
+It then checks, task by task, whether the run actually met what the Planner asked for —
+and emits a `Verdict` with the evidence for each task. Once dynamic-graph execution
+exists, the `RunReport` becomes a third source; it is not available today.
+
+Because the Judger reads the plan itself, it validates against exactly what was planned,
+even if the Builder or a General agent summarised it differently. That is why the tasks
+are persisted before execution.
 
 ---
 
 ## The validation procedure
 
 ```text
-load tasks(run_id) from SQLite          # the persisted plan, not the Builder's view
-load RunReport(run_id)                  # what the dynamic graph claims + its metrics
+read the plan the attempt was built from     # JudgerSession.plan, the persisted Plan
+list and read the attempt's artifacts        # .stigmergy/runs/<run_id>/attempt_N/
 for each task:
-    check the task was attempted and its acceptance condition holds
-check every global condition the Planner set (all cases passed, no open questions)
-emit Verdict { passed, discrepancies[] }
+    read its description and relevant_files
+    inspect the ACTUAL project files and the artifacts
+    classify it done / incomplete / failed with evidence
+check coverage with check_coverage(verdict_json)
+emit Verdict { passed, summary, per_task, discrepancies }
 ```
 
-Because it reads the tasks from **SQLite**, the Judger validates against exactly what was
-planned, even if the Builder or a General agent summarised it differently. This is the
-core reason tasks are persisted before execution.
+The Judger validates against the `Plan` the run was given, not a summary the Builder or
+a General agent wrote. Evidence for a task is what the Judger observed in the real files;
+a claim inside an artifact is not evidence until it has been checked.
+
+The `RunReport` that the dynamic graph will produce is not available yet. When
+`run_graph` exists, the report becomes a second input alongside the attempt artifacts.
 
 ---
 
 ## Output: the `Verdict`
 
-Schema in `contracts/interfaces.md` §6.
+Schema in `docs/contracts/interfaces.md` §6 and `src/contracts/verdict.py`.
 
 ```jsonc
 {
   "passed": false,
+  "summary": "Task 1 is complete; task 2 fails its acceptance condition.",
+  "per_task": [
+    { "task_id": "1", "status": "done",
+      "evidence": ["src/api/router.py:12 - health route registered"],
+      "detail": "The route exists and is wired into the router." },
+    { "task_id": "2", "status": "failed",
+      "evidence": ["src/api/routes.py:40 - POST handler accepts the request"],
+      "detail": "The stated acceptance condition required POST to return 405." }
+  ],
   "discrepancies": [
     { "task_id": "2", "kind": "acceptance_failed",
-      "detail": "Test case 'POST /health returns 405' failed: route accepts POST." },
-    { "task_id": "1", "kind": "incomplete",
-      "detail": "No evidence the health route was added to the router." }
-  ],
-  "summary": "1 task incomplete, 1 acceptance condition failed."
+      "detail": "Test case 'POST /health returns 405' failed: the route accepts POST." }
+  ]
 }
 ```
 
-- **`passed = true`** → the static graph ends and the `RunReport` from the dynamic graph
-  is the final result of the run.
+Validation is enforced by pydantic, so `ToolStrategy` rejects an inconsistent verdict and
+the model corrects it:
+
+- a `done` task must have non-empty `evidence`;
+- `per_task` ids are unique;
+- `passed` may be true only when every task is `done` and `discrepancies` is empty.
+
+- **`passed = true`** → the static graph ends and the dynamic graph's result is the final
+  result of the run.
 - **`passed = false`** → the `Verdict` is routed back to `planner_builder` as input to
   the Planner, and the cycle repeats.
 
@@ -87,29 +112,43 @@ count on the Judger loop in v1; the budget guard is the runaway protection.
 
 ## Tools
 
-The Judger's tool set is **not designed yet**. The only certain access needs are read
-paths; whether they are tools called by the model or plain functions around it is open.
+`src/judger/tools.py` builds four tools bound to one `JudgerSession`, all returning JSON
+strings:
 
-| Need | Source |
-|---|---|
-| read persisted tasks | SQLite store (planned) |
-| read the dynamic graph's `RunReport` | run result (planned) |
-| inspect build artifacts (check results, test reports, diffs) | files under `.stigmergy/runs/<run_id>/attempt_N/` |
+| Tool | Source | Purpose |
+|---|---|---|
+| `read_plan` | `JudgerSession.plan` | the plan the attempt was built from |
+| `list_artifacts` | `.stigmergy/runs/<run_id>/attempt_N/` | file names present in the attempt directory |
+| `read_artifact(name)` | same directory | one artifact's content; bare names only, 20000-char truncation |
+| `check_coverage(verdict_json)` | `JudgerSession.coverage_errors` | every plan task judged exactly once, no unknown ids |
 
-No tool is implemented. In particular, no `read_artifact` tool exists today, and none is
-committed to here.
+The agent also gets `search` and `run_query` from `src/tools.py`, and the deepagents
+filesystem tools for reading the real project. `fetch_url` and `ask_human` are not part
+of the Judger's tool set.
+
+Read-only is enforced by `JUDGER_SYSTEM_PROMPT`, not by removing `write_file` /
+`edit_file`: the deepagents harness profile is registered per provider and merged
+globally, so excluding them here would remove them from every other agent too.
 
 ---
 
 ## Status: implemented vs. planned
 
-**Implemented today:** nothing (empty placeholder).
+**Implemented today**
+
+- `src/contracts/verdict.py` — `Verdict`, `TaskVerdict`, `Discrepancy`, and the
+  consistency validators.
+- `src/judger/session.py` — read-only `JudgerSession` (plan, artifact listing and
+  reading, coverage check).
+- `src/judger/tools.py`, `src/judger/prompts.py`, `src/judger/agents.py` — the four tools,
+  the evidence/coverage policy, and `build_judger_agent` with `ToolStrategy(Verdict)`.
+- `JUDGER_MODEL` and `st.judger_model` in `src/settings.py`.
 
 **Planned**
 
-- `src/judger/agents.py`, `prompts.py`, `tools.py` implementing the procedure above.
-- The `Verdict` schema and its SQLite persistence.
 - The `judger → planner_builder` failing edge in the static graph.
+- `RunReport` as a second input once `run_graph` exists.
+- Persisting the `Verdict` (SQLite / `verdicts` table).
 
 ---
 

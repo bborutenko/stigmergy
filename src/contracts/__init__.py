@@ -15,12 +15,21 @@ from .graph import GraphManifest, NodeBudget, NodeManifest, RouteManifest
 from .plans import Plan, Task
 from .results import NodeResult
 from .serde import as_dict
+from .verdict import (
+    Discrepancy,
+    DiscrepancyKind,
+    TaskStatus,
+    TaskVerdict,
+    Verdict,
+)
 
 __all__ = [
     "as_dict",
     "BuildFailure",
     "CheckResult",
     "Diagnostic",
+    "Discrepancy",
+    "DiscrepancyKind",
     "FailureReason",
     "GENERAL_ENVELOPE",
     "GraphManifest",
@@ -31,4 +40,7 @@ __all__ = [
     "RouteManifest",
     "Rung",
     "Task",
+    "TaskStatus",
+    "TaskVerdict",
+    "Verdict",
 ]
