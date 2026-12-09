@@ -84,11 +84,11 @@ spec whose nodes match the plan's steps and whose loop covers the retry case.
 
 ---
 
-### Stage 4 — General agent + sandbox (**planned**)
+### Stage 4 — General agent + sandbox (**in progress**)
 
 **Delivers:** the General agent template with dynamic, per-node skills, and the sandbox
 that runs the dynamic graph with an explicit tool allow-list, network policy and
-resource limits.
+resource limits. The template itself (`src/general/`) is implemented; the sandbox is not.
 
 **Depends on:** Stage 3.
 
@@ -153,7 +153,7 @@ Stage 0  Contracts + SQLite         ▢ planned
 Stage 1  Structured Planner         ▢ planned   (planner agent itself: ✓ implemented)
 Stage 2  Static graph + Judger sh.  ▢ planned
 Stage 3  Builder (compile)          ▢ planned
-Stage 4  General agent + sandbox    ▢ planned
+Stage 4  General agent + sandbox    ▢ planned   (General template: ✓ implemented)
 Stage 5  Budget guard               ▢ planned
 Stage 6  Full loop                  ▢ planned
 Stage 7  Multi-agent TUI            ▢ planned   (planner TUI: ✓ implemented)

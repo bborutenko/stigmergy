@@ -1,9 +1,11 @@
 # General agent
 
-> Path: **`src/general/`** *(planned)* · runs inside the dynamic graph · one instance per
-> node
+> Path: **`src/general/`** · runs inside the dynamic graph · one instance per node
 
-**Status:** **(planned)**. This file defines the template design.
+**Status:** the **template is implemented** (`src/general/agents.py`, `prompts.py`): a
+default `general` instance plus `build_general_agent(instructions=...)` for per-node
+instances. Per-node **skill selection** and execution **inside the sandbox** are
+**(planned)**.
 
 ---
 
@@ -97,14 +99,26 @@ allow-list, its network policy or its resource limits.
 
 ## Status: implemented vs. planned
 
-**Implemented today:** nothing.
+**Implemented today**
+
+- `src/general/prompts.py` — the base execution policy: read before writing, smallest
+  change, report what changed / result / blockers, never plan the run.
+- `src/general/agents.py` — `build_general_agent(instructions=...)` and a
+  default `general` instance, built on `deepagents` with `MemorySaver` and
+  `TodoListMiddleware`.
+- Tools: the deepagents filesystem built-ins plus the shared `search`, `fetch_url`,
+  `run_query` from `src/tools.py`. `ask_human` is planner-only.
+- `GENERAL_MODEL` in `.env` gives the worker its own model; it is required
+  (`st.general_model` = `API_PROVIDER:GENERAL_MODEL`).
 
 **Planned**
 
-- `src/general/` template with the base instructions, the tool envelope, and the node
-  state/result contract.
-- The variants above (implement / tester / research / review) as skill selections.
-- Wiring from `GraphSpec.nodes[*].agent`/`skills` to a configured instance.
+- Per-node skill selection: today every instance gets the same envelope, because
+  `HarnessProfile` exclusions are registered per provider, not per instance.
+- `run_shell` / `execute`: intentionally **not granted** until `src/sandbox/` exists —
+  a General node must not run commands against the host.
+- Wiring from `GraphSpec.nodes[*].agent`/`skills` to a configured instance, and a
+  structured node-result contract for the next node.
 
 ---
 

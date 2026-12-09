@@ -290,12 +290,12 @@ deferred (`roadmap.md`, `ADR-4`).
 | Area | Today | Target |
 |---|---|---|
 | Planner | **implemented** (`src/planner/`), structured `Plan` included | add SQLite persistence |
-| Planner tools | **implemented** (`search`, `fetch_url`, `run_query`, `ask_human` + built-ins) | unchanged |
+| Planner tools | **implemented** (`src/tools.py` + `ask_human` in `src/planner/tools.py` + built-ins) | unchanged |
 | TUI | **implemented** (`src/tui/app.py`, `src/tui/stream.py`, `src/main.py`) | add builder/judger/run views |
 | Static graph | — | **planned** (`planner_builder` → `judger`, loop) |
 | Builder | — | **planned** (`GraphSpec` compile + run + budget) |
 | Judger | placeholder package (`src/judger/`, empty) | **planned** (validation + verdict) |
-| General agent | — | **planned** (template + per-node skills) |
+| General agent | **implemented** template (`src/general/`) | per-node skills + sandbox execution |
 | Sandbox | — | **planned** |
 | SQLite store | — | **planned** |
 

@@ -43,9 +43,9 @@ The Planner sees this tool set (after `deepagents`'s built-ins are trimmed by th
 |---|---|---|
 | `ls`, `read_file`, `glob`, `grep` | deepagents built-in | explore and read the project |
 | `write_file`, `edit_file` | deepagents built-in | present but **not used** by the planning policy |
-| `search` | `src/planner/tools.py` | keyword search over local documents |
-| `fetch_url` | `src/planner/tools.py` | fetch a web page or raw remote file |
-| `run_query` | `src/planner/tools.py` | read-only SQL over a local SQLite DB |
+| `search` | `src/tools.py` (shared) | keyword search over local documents |
+| `fetch_url` | `src/tools.py` (shared) | fetch a web page or raw remote file |
+| `run_query` | `src/tools.py` (shared) | read-only SQL over a local SQLite DB |
 | `ask_human` | `src/planner/tools.py` | pause the graph (`interrupt()`) to ask a clarifying question |
 
 Tool **usage policy** (not a tool list) lives in the system prompt: `grep`/`search` for
@@ -138,7 +138,8 @@ docstring crashes the `@tool` decorator, so every tool keeps one.
 - `planner_agent` built on `deepagents` with an explicit OpenRouter model
   (`init_chat_model(st.planner_model, api_key=st.API_KEY)`), `MemorySaver` checkpointer,
   `TodoListMiddleware`, and the trimmed `HarnessProfile`.
-- Custom tools `search`, `fetch_url`, `run_query`, `ask_human`.
+- Custom tools `search`, `fetch_url`, `run_query` (shared from `src/tools.py`) and the
+  planner-only `ask_human`.
 - Structured `Plan` output (`src/planner/schemas.py`) emitted through
   `ToolStrategy(Plan)`, with `sequence` validation.
 

@@ -18,9 +18,9 @@ The short version of the idea:
 
 - **Source of truth for the design:** the project owner's description of the intended
   agent flow (this documentation was written from it, not reverse-engineered from code).
-- **Current code:** `src/` — today it contains the **Planner** agent and its terminal
-  UI; the **Builder**, **Judger** and **General** agents are not implemented yet. Every
-  artifact that does not exist in code is marked **(planned)**.
+- **Current code:** `src/` — today it contains the **Planner** agent, the **General**
+  execution template and the terminal UI; the **Builder** and **Judger** are not
+  implemented yet. Every artifact that does not exist in code is marked **(planned)**.
 - **Reference style:** the `ALP-Scale-Up/docs` documentation set — same file layout,
   same "target vs. code" convention, same glossary-first approach.
 

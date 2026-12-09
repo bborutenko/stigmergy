@@ -49,8 +49,10 @@ src/
   tui/           # terminal UI package
     app.py       #   TUIApp — app-agnostic Textual shell
     stream.py    #   stream rendering (line buffering, tool/interrupt formatting)
-  planner/       # planner agent (agents.py, prompts.py, tools.py)
+  planner/       # planner agent (agents.py, prompts.py, schemas.py, tools.py)
+  general/       # General execution template (agents.py, prompts.py)
   judger/        # placeholder package (planned)
+  tools.py       # tools shared by the planner and General agents
   settings.py    # configuration via pydantic-settings
 ```
 

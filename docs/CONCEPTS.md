@@ -64,7 +64,8 @@ is marked **(planned)** where it is introduced below.
 - **General agent** — the template for every execution worker in the dynamic graph. Each
   dynamic-graph node gets **its own instance** of the template with node-specific
   **skills**, tools and instructions. **General** is therefore both the *template* and
-  the *family* of agents; a single run may contain many General instances. **(planned)**
+  the *family* of agents; a single run may contain many General instances. **(template
+  implemented in `src/general/`; per-node skills and sandbox execution planned)**
 
 ---
 
