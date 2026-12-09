@@ -41,7 +41,7 @@ There are exactly **four agent roles**:
 
 | Agent | Lives in | Responsibility |
 |---|---|---|
-| **Planner** | static graph | Turn the goal into a structured plan: overview, tasks, ordered steps. Gather whatever documents the environment exposes. |
+| **Planner** | static graph | Turn the goal into a structured plan: description, tasks, ordered sequence. Gather whatever documents the environment exposes. |
 | **Builder** | static graph | Compile the plan into a dynamic LangGraph (`GraphSpec`), run it in the sandbox, and enforce a step/token budget. |
 | **Judger** | static graph | Load the original tasks from SQLite, compare them with the dynamic graph's final report, and decide pass or loop-back. |
 | **General** | dynamic graph | The execution worker, instantiated once per dynamic-graph node from a template, with per-node skills/tools. |
@@ -126,11 +126,11 @@ Planner:
 1. gathers context using its tools (`ls`, `read_file`, `glob`, `grep`, `search`,
    `fetch_url`, `run_query`, `ask_human`);
 2. produces a structured `Plan` with three parts:
-   - **overview** — what must be done, which files are relevant, and the general
-     project context;
-   - **tasks** — a list of `{ id, description, relevant_docs }`;
-   - **plan** — an explicit ordered sequence ("do task 1, then run the tester over
-     these cases, …") that the Builder will translate into graph steps.
+   - **description** — what the project is, which problems it solves and why, which
+     questions remain open, and the overall order of the work;
+   - **tasks** — a list of `{ id, description, relevant_files, tools }`;
+   - **sequence** — the task ids in execution order (each exactly once, no loops) that
+     the Builder will translate into graph steps.
 3. persists every task, with its full description, to **SQLite** (`tasks` table).
 
 The Planner output *is* the contract with the Builder and, later, the Judger. It is not
@@ -289,7 +289,7 @@ deferred (`roadmap.md`, `ADR-4`).
 
 | Area | Today | Target |
 |---|---|---|
-| Planner | **implemented** (`src/planner/`) | add structured `Plan` output + SQLite persistence |
+| Planner | **implemented** (`src/planner/`), structured `Plan` included | add SQLite persistence |
 | Planner tools | **implemented** (`search`, `fetch_url`, `run_query`, `ask_human` + built-ins) | unchanged |
 | TUI | **implemented** (`src/tui/app.py`, `src/tui/stream.py`, `src/main.py`) | add builder/judger/run views |
 | Static graph | — | **planned** (`planner_builder` → `judger`, loop) |

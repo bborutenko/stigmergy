@@ -4,8 +4,9 @@
 > OpenRouter · static-graph node `planner_builder` (role A)
 
 **Status:** the Planner agent itself is **implemented** (`src/planner/agents.py`,
-`src/planner/prompts.py`, `src/planner/tools.py`). The **structured `Plan` output** and
-the **SQLite persistence** described below are **(planned)**.
+`src/planner/prompts.py`, `src/planner/tools.py`, `src/planner/schemas.py`), including
+its **structured `Plan` output**. The **SQLite persistence** described below is
+**(planned)**.
 
 ---
 
@@ -55,39 +56,37 @@ data; plan only from materials actually read; use `ask_human` sparingly.
 
 ## Output: the `Plan`
 
-The Planner's output is **structured data**, not prose. (Today it is prose in the
-`GOAL / STEPS / NOTES` format; the structured form below is the target.) The full schema
-is in `contracts/interfaces.md` §2.
+The Planner's output is **structured data**, not prose, and it is enforced by the agent's
+`response_format` (`ToolStrategy(Plan)` in `src/planner/agents.py`). The schema lives in
+`src/planner/schemas.py`; the full contract is in `contracts/interfaces.md` §2.
 
 ```jsonc
 {
-  "overview": {
-    "summary": "What must be done, in one or two sentences.",
-    "relevant_files": ["src/api/routes.py", "tests/test_routes.py"],
-    "context": "General context about the project that the executor needs."
-  },
+  "description": "What the project is, which problems it solves and why, the open questions, and the overall order of the work.",
   "tasks": [
-    { "id": "1", "description": "Add a `GET /health` route returning {status: ok}.",
-      "relevant_docs": ["docs/contracts/interfaces.md", "src/api/routes.py"] },
+    { "id": "1", "description": "Add a `GET /health` route returning {status: ok} and verify it with curl.",
+      "relevant_files": ["docs/contracts/interfaces.md", "src/api/routes.py"],
+      "tools": ["read_file", "edit_file"] },
     { "id": "2", "description": "Cover the new route with tests for 200 and 405.",
-      "relevant_docs": ["tests/"] }
+      "relevant_files": ["tests/"],
+      "tools": ["read_file", "write_file", "grep"] }
   ],
-  "plan": [
-    { "step": 1, "action": "task", "task_id": "1" },
-    { "step": 2, "action": "task", "task_id": "2" },
-    { "step": 3, "action": "verify", "description": "Run the tester over the new cases." }
-  ]
+  "sequence": ["1", "2"]
 }
 ```
 
 Three parts, in the Planner's own terms:
 
-1. **overview** — *what to do*, *which files are relevant*, and the *general project
-   context*.
-2. **tasks** — each task has an **id**, a **description**, and a list of **relevant
-   documents**.
-3. **plan** — the explicit order: "do task 1, then run the tester over these cases, …".
-   This is what the Builder turns into graph steps and edges.
+1. **description** — the general picture: what the project is, which problems it solves
+   and why, which questions must still be answered, and the overall order of the work.
+2. **tasks** — each task has an **id**, a **description** (what to do, how, how to
+   verify), the **relevant files**, and the **tools** the executor should use.
+3. **sequence** — the task ids in execution order, first to last. It is a list, so it
+   cannot loop: every task id appears exactly once, and a repeated step must be a
+   separate task. This is what the Builder turns into graph steps and edges.
+
+The schema validator rejects a plan whose `sequence` duplicates, omits, or invents task
+ids; `ToolStrategy` feeds that validation error back to the model so it can fix the plan.
 
 ---
 
@@ -108,12 +107,14 @@ The system prompt (`src/planner/prompts.py`) establishes:
 
 - **Gather context before planning.** Use the tools; do not invent facts about files or
   data that were not inspected.
-- **Atomic, verifiable, ordered steps.** Each step is one clear action with a way to
-  check it succeeded, and the executor can follow the list top to bottom.
-- **Plan only.** Do not modify files, run destructive commands, or execute steps.
-- **Prefer few steps.** Keep the plan under ~15 steps; a larger task must be split.
+- **Structured output.** The final answer is the `Plan` object from `schemas.py`; the
+  prompt spells out each field (description, tasks, sequence) and what to put in it.
+- **Atomic, verifiable tasks.** Each task is one clear action with a way to check it
+  succeeded, and the executor can follow the sequence top to bottom.
+- **Plan only.** Do not modify files, run destructive commands, or execute tasks.
+- **Prefer few tasks.** Keep the plan under ~15 tasks; a larger goal must be split.
 - **Say so when underspecified.** If context reveals the task is contradictory, list the
-  open questions instead of guessing.
+  open questions in `description` instead of guessing.
 
 Tools are **not** listed in the prompt — they are passed via function calling with
 docstring descriptions; the prompt defines *policy*, not inventory. A tool without a
@@ -138,14 +139,14 @@ docstring crashes the `@tool` decorator, so every tool keeps one.
   (`init_chat_model(st.planner_model, api_key=st.API_KEY)`), `MemorySaver` checkpointer,
   `TodoListMiddleware`, and the trimmed `HarnessProfile`.
 - Custom tools `search`, `fetch_url`, `run_query`, `ask_human`.
-- Prose `GOAL / STEPS / NOTES` output.
+- Structured `Plan` output (`src/planner/schemas.py`) emitted through
+  `ToolStrategy(Plan)`, with `sequence` validation.
 
 **Planned**
 
-- Structured `Plan` output (overview / tasks / ordered steps) replacing the prose format.
 - SQLite persistence of tasks and plans.
 - Acceptance of a `Verdict` as input on loop-back.
-- Emitting the `Plan` as a typed object the Builder consumes directly.
+- The Builder consuming the typed `Plan` object directly.
 
 ---
 

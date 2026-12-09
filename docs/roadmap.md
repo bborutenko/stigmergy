@@ -47,8 +47,8 @@ writing any agent prevents the agents from agreeing only "by convention".
 
 ### Stage 1 — Structured Planner + persistence (**planned**)
 
-**Delivers:** the Planner emits a `Plan` (overview / tasks / ordered steps) instead of
-prose, and persists its tasks to SQLite before handing off.
+**Delivers:** the Planner emits a structured `Plan` (description / tasks / sequence)
+instead of prose, and persists its tasks to SQLite before handing off.
 
 **Depends on:** Stage 0.
 

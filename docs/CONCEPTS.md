@@ -73,15 +73,16 @@ is marked **(planned)** where it is introduced below.
 Field-level definitions live in `contracts/interfaces.md`; the shapes are listed here so
 the vocabulary is complete.
 
-- **Plan** — the Planner's structured output. Three parts: **overview**, **tasks**,
-  **plan (ordered steps)**. It is the contract between the Planner and the Builder, and
-  later between the Planner and the Judger.
-- **Overview** — the first part of a `Plan`: what must be done, which files are relevant,
-  and the general project context.
-- **Task** — one unit of work in a `Plan`: `{ id, description, relevant_docs }`. Every
-  task is persisted to SQLite before the Builder runs, and the Judger reads it back.
-- **Plan steps** — the third part of a `Plan`: an explicit, ordered sequence over task
-  ids and verification steps ("do task 1, then run the tester over cases X and Y, …").
+- **Plan** — the Planner's structured output. Three parts: **description**, **tasks**,
+  **sequence**. It is the contract between the Planner and the Builder, and later
+  between the Planner and the Judger.
+- **Description** — the first part of a `Plan`: what the project is, which problems it
+  solves and why, the open questions, and the overall order of the work.
+- **Task** — one unit of work in a `Plan`:
+  `{ id, description, relevant_files, tools }`. Every task is persisted to SQLite before
+  the Builder runs, and the Judger reads it back.
+- **Sequence** — the third part of a `Plan`: the task ids in execution order ("task 1,
+  then task 2, …"). It is a list, so it cannot loop; each task id appears exactly once.
   This is what the Builder translates into graph nodes and edges.
 - **GraphSpec** — the Builder's declarative description of the dynamic graph: nodes,
   edges, conditional edges/loops, the per-node General-agent configuration, and the

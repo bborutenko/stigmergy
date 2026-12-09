@@ -28,31 +28,24 @@ config, which are noted as **implemented**. Everything is **(planned)** otherwis
 
 ```python
 class Task(BaseModel):
-    id: str                     # task_key, e.g. "1"
-    description: str            # full, self-contained description
-    relevant_docs: list[str] = []
-
-class PlanOverview(BaseModel):
-    summary: str                # what must be done
+    id: str                     # task_key, unique, e.g. "1"
+    description: str            # what to do, how to do it, how to verify it
     relevant_files: list[str] = []
-    context: str                # general project context
-
-class PlanStep(BaseModel):
-    step: int
-    action: Literal["task", "verify"]
-    task_id: str | None         # set when action == "task"
-    description: str | None     # set when action == "verify"
+    tools: list[str] = []
 
 class Plan(BaseModel):
-    overview: PlanOverview
+    description: str            # project context, problems solved, open questions, overall order
     tasks: list[Task]
-    plan: list[PlanStep]
+    sequence: list[str]         # task ids in execution order, each exactly once
 ```
 
-- **`action`** distinguishes an execution step (do a task) from a verification step (run
-  tests / check a condition). The Builder turns `verify` steps into nodes with a
-  conditional edge, which is how loops appear.
-- A `Plan` is valid only if every `plan[*].task_id` exists in `tasks[*].id`.
+- **`sequence`** is an ordered list of task ids, so a plan is acyclic by construction.
+  Validation requires every `tasks[*].id` to appear in `sequence` exactly once: no
+  duplicates, no unknown ids, no missing tasks. Work that must repeat is expressed as
+  separate tasks instead of a loop.
+- The Planner emits this object through `ToolStrategy(Plan)` (`response_format`), so the
+  final answer is the typed object, not prose.
+- A `Plan` is valid only if `sequence` covers every task id and nothing else.
 
 Example: see `components/planner.md`.
 
@@ -194,12 +187,12 @@ CREATE TABLE runs (
 );
 
 CREATE TABLE plans (
-  plan_id       TEXT PRIMARY KEY,
-  run_id        TEXT NOT NULL REFERENCES runs(run_id),
-  attempt       INTEGER NOT NULL,
-  overview_json TEXT NOT NULL,
-  plan_json     TEXT NOT NULL,
-  created_at    TEXT NOT NULL
+  plan_id          TEXT PRIMARY KEY,
+  run_id           TEXT NOT NULL REFERENCES runs(run_id),
+  attempt          INTEGER NOT NULL,
+  description_json TEXT NOT NULL,
+  sequence_json    TEXT NOT NULL,
+  created_at       TEXT NOT NULL
 );
 
 CREATE TABLE tasks (
@@ -208,7 +201,8 @@ CREATE TABLE tasks (
   plan_id            TEXT NOT NULL REFERENCES plans(plan_id),
   task_key           TEXT NOT NULL,               -- Plan task id, e.g. "1"
   description        TEXT NOT NULL,
-  relevant_docs_json TEXT NOT NULL DEFAULT '[]',
+  relevant_files_json TEXT NOT NULL DEFAULT '[]',
+  tools_json         TEXT NOT NULL DEFAULT '[]',
   status             TEXT NOT NULL DEFAULT 'pending', -- pending|done|failed
   created_at         TEXT NOT NULL,
   UNIQUE (run_id, task_key)

@@ -10,9 +10,11 @@ from deepagents import (
 )
 from langchain.chat_models import init_chat_model
 from langchain.agents.middleware import TodoListMiddleware
+from langchain.agents.structured_output import ToolStrategy
 from langgraph.checkpoint.memory import MemorySaver
 
 from settings import st
+from planner.schemas import Plan
 from planner.tools import fetch_url, run_query, search, ask_human
 
 # Trim the deepagents built-ins down to what a planner actually needs:
@@ -34,10 +36,14 @@ memory = MemorySaver()
 # what those cannot do.
 # The model is initialized explicitly so the API key from settings is passed
 # through (pydantic-settings does not export .env into os.environ).
+# The final answer is the typed `Plan` object (planner/schemas.py), not prose:
+# ToolStrategy works with every provider (it is a tool call), whereas a provider
+# strategy would depend on native JSON-schema support.
 planner = create_deep_agent(
     model=init_chat_model(st.planner_model, api_key=st.API_KEY),
     system_prompt=pr.SYSTEM_PROMPT,
     tools=[search, fetch_url, run_query, ask_human],
+    response_format=ToolStrategy(Plan),
     checkpointer=memory,
     middleware=[TodoListMiddleware()]
 )

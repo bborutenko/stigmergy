@@ -36,11 +36,11 @@ runs
   run_id (PK) · goal · status · reason · created_at · finished_at
 
 plans
-  plan_id (PK) · run_id (FK) · attempt · overview_json · plan_json · created_at
+  plan_id (PK) · run_id (FK) · attempt · description_json · sequence_json · created_at
 
 tasks
   task_id (PK) · run_id (FK) · plan_id (FK) · task_key · description
-  relevant_docs_json · status · created_at
+  relevant_files_json · tools_json · status · created_at
   -- one row per task, persisted BEFORE the Builder runs; read by the Judger
 
 graph_specs

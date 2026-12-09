@@ -16,7 +16,7 @@ run or loops back to the start with the discrepancies.
 
 There are four agent roles:
 
-- **Planner** — turns the goal into `overview / tasks / ordered steps`.
+- **Planner** — turns the goal into `description / tasks / sequence`.
 - **Builder** — builds the dynamic graph from the plan, runs it in a sandbox, enforces the budget.
 - **Judger** — validates the result against the persisted plan; loops back on failure.
 - **General** — the per-node execution agent, instantiated from one template with dynamic skills.

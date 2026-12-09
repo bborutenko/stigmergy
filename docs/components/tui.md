@@ -83,7 +83,7 @@ interpreted as markup.
 The target TUI for the full system (Stage 7, `roadmap.md`) shows the whole run, not just
 the planner chat:
 
-- **plan panel** — the `Plan` overview, tasks and ordered steps;
+- **plan panel** — the `Plan` description, tasks and execution sequence;
 - **graph panel** — the compiled `GraphSpec`: nodes, edges and loops;
 - **execution panel** — live node-by-node progress of the dynamic graph, and the budget
   meter (steps / input tokens / output tokens against the ceiling);
