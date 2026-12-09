@@ -1,22 +1,7 @@
-"""Structured output schema for the planner agent.
+"""The structured plan the planner emits and the rest of the system executes.
 
-The planner does not answer in prose: ``create_deep_agent`` is given
-``response_format=ToolStrategy(Plan)``, so its final message is this object.
-
-Shape (JSON):
-
-    {
-      "description": "what the project is, what it solves, why, open questions, order of work",
-      "tasks": [
-        {
-          "id": "1",
-          "description": "what to do, how to do it, how to verify it",
-          "relevant_files": ["src/planner/agents.py"],
-          "tools": ["read_file", "edit_file"]
-        }
-      ],
-      "sequence": ["1", "2"]
-    }
+The planner, the workflow authoring library, the sandbox and the builder share
+this one definition, so none of them needs a framework-specific copy.
 
 ``sequence`` is a plain ordered list of task ids, so it can never loop: the
 validator requires every task id to appear exactly once, with no duplicates and

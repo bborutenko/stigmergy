@@ -2,10 +2,11 @@
 
 > Path: **`src/general/`** · runs inside the dynamic graph · one instance per node
 
-**Status:** the **template is implemented** (`src/general/agents.py`, `prompts.py`): a
-default `general` instance plus `build_general_agent(instructions=...)` for per-node
-instances. Per-node **skill selection** and execution **inside the sandbox** are
-**(planned)**.
+**Status:** the **template is implemented** (`src/general/agents.py`, `prompts.py`):
+a default `general` instance plus `build_general_agent(*, instructions, output_schema)`
+for per-node instances, returning a structured `NodeResult` (or a node-specific
+subclass). Per-node **skill restriction** and execution **inside the sandbox** are
+**(planned)**; skills are declared in the manifest but not yet enforced.
 
 ---
 
@@ -28,35 +29,47 @@ a node that runs tests are both General agents with different skills.
       ┌──────────────────────┼──────────────────────┐
       ▼                      ▼                      ▼
   node "implement"       node "test"           node "review"
-  General instance       General variant       General instance
+  General instance       General instance      General instance
   skills: read/write/    skills: read,         skills: read,
-          edit/grep              run_shell             search, read_artifact
+          edit/grep              grep, search          search, grep
 ```
 
 ---
 
 ## Skills are dynamic
 
-A node's skills are declared in its `GraphSpec` entry (`contracts/interfaces.md` §3):
+A node's skills are declared in its `NodeManifest` entry (`contracts/interfaces.md`
+§3.2):
 
 ```jsonc
 { "id": "test_1", "agent": "general", "task_id": "2",
-  "skills": ["read_file", "run_shell", "read_artifact"],
+  "skills": ["read_file", "grep"],
   "instructions": "Run the test suite; report pass/fail per case." }
 ```
 
-The template enforces the **envelope** — which tools a General variant may be granted at
-all — and the node's `skills` select a subset. The Planner/Builder never grants a tool
-outside the envelope.
+The envelope is `GENERAL_ENVELOPE` (`src/contracts/envelope.py`):
+
+```text
+ls, read_file, write_file, edit_file, glob, grep, search, fetch_url, run_query
+```
+
+`execute` and `delete` are excluded by construction: a General node must not run
+commands against the host, and must not recursively delete files. `workflow.node()`
+rejects a skill outside the envelope with `E_SKILL_DENIED`.
+
+**Today the declaration is not enforced.** `build_general_agent` always builds the same
+instance: deepagents' filesystem tools plus the shared `search`, `fetch_url` and
+`run_query`. A node's `skills` list is stored and validated, but it does not yet narrow
+the tools the instance receives.
 
 Typical General variants:
 
 | Variant | Typical skills | Purpose |
 |---|---|---|
 | **implement** | `read_file`, `write_file`, `edit_file`, `grep`, `glob` | write or change code/content |
-| **tester** | `read_file`, `run_shell`, `read_artifact` | run a test suite, report per-case results |
+| **tester** | `read_file`, `grep`, `search` | inspect results and report per-case findings; no shell |
 | **research** | `search`, `fetch_url`, `read_file` | gather documents for a node |
-| **review** | `read_file`, `search`, `read_artifact` | inspect a produced artifact against a task |
+| **review** | `read_file`, `grep`, `search` | inspect a produced artifact against a task |
 
 These are **variants of one template**, not separate agents: same state contract, same
 envelope, different skill selection and instructions.
@@ -67,14 +80,20 @@ envelope, different skill selection and instructions.
 
 Each General instance:
 
-1. **receives** its node's task (id + description + relevant docs) and the outputs of its
-   predecessor nodes;
-2. **acts** using only its granted skills;
-3. **returns** a node result to the graph — text, a file change, a test report, or a
-   structured result — which the next node consumes.
+1. **receives** a rendered prompt: the node's task (id, description, relevant files),
+   its instructions, its route targets and the structured results of the nodes that
+   already ran (`src/builder/prompts.py`);
+2. **acts** using the tools it was built with;
+3. **returns** a `NodeResult` as a typed tool call — `summary`, `next_node`, `reason`
+   and, when returning to a node that already ran, `problem`. The graph routes on
+   `next_node`.
 
-It runs **inside the sandbox** (`components/sandbox.md`), so it cannot exceed its tool
-allow-list, its network policy or its resource limits.
+It is built with `ToolStrategy(<JSON Schema>)`, so the final answer is the structured
+object, not prose. The caller may pass a `NodeResult` subclass with extra fields; its
+JSON Schema is what the model fills.
+
+It will run **inside the sandbox** (`components/sandbox.md`) once dynamic-graph
+execution exists. Today only the Builder's authoring step is isolated.
 
 ---
 
@@ -103,9 +122,16 @@ allow-list, its network policy or its resource limits.
 
 - `src/general/prompts.py` — the base execution policy: read before writing, smallest
   change, report what changed / result / blockers, never plan the run.
-- `src/general/agents.py` — `build_general_agent(instructions=...)` and a
-  default `general` instance, built on `deepagents` with `MemorySaver` and
+- `src/general/agents.py` —
+  `build_general_agent(*, instructions: str, output_schema: dict[str, Any])`, plus a
+  module-level `general` instance built with `DEFAULT_INSTRUCTIONS` and
+  `NodeResult.model_json_schema()`. Both use `deepagents` with `MemorySaver` and
   `TodoListMiddleware`.
+- `src/general/prompts.py` — the base execution policy (read before writing, smallest
+  change, return the structured result, never plan or build the run) and
+  `DEFAULT_INSTRUCTIONS` for the standalone instance.
+- Structured output: `ToolStrategy(output_schema)` means a node's answer is a filled
+  `NodeResult`, not prose.
 - Tools: the deepagents filesystem built-ins plus the shared `search`, `fetch_url`,
   `run_query` from `src/tools.py`. `ask_human` is planner-only.
 - `GENERAL_MODEL` in `.env` gives the worker its own model; it is required
@@ -113,18 +139,19 @@ allow-list, its network policy or its resource limits.
 
 **Planned**
 
-- Per-node skill selection: today every instance gets the same envelope, because
+- Per-node skill restriction: a node's `skills` are declared and validated against the
+  envelope, but every instance still receives the same shared tool set, because
   `HarnessProfile` exclusions are registered per provider, not per instance.
-- `run_shell` / `execute`: intentionally **not granted** until `src/sandbox/` exists —
-  a General node must not run commands against the host.
-- Wiring from `GraphSpec.nodes[*].agent`/`skills` to a configured instance, and a
-  structured node-result contract for the next node.
+- `execute` / `run_shell`: not in the envelope. A General node must not run commands
+  against the host; shell execution waits for a container-grade sandbox.
+- Dynamic-graph execution: `GeneralNodeFactory` can build a per-node instance from a
+  manifest, but nothing runs a compiled graph yet.
 
 ---
 
 ## Cross-references
 
-- `GraphSpec` node/skills shape: [`contracts/interfaces.md`](../contracts/interfaces.md) §3.
-- Where instances execute: [`sandbox.md`](./sandbox.md).
+- `NodeManifest` node/skills shape: [`contracts/interfaces.md`](../contracts/interfaces.md) §3.2.
+- Where instances execute: [`sandbox.md`](./sandbox.md) (planned).
 - Who builds the graph: [`builder.md`](./builder.md).
 - Dynamic-graph lifecycle: [`ARCHITECTURE.md`](../ARCHITECTURE.md) §5.

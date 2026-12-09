@@ -1,32 +1,56 @@
 # Storage
 
-> Path: **`src/storage/`** *(planned)* · local SQLite store + run artifacts
+> Path: **`src/storage/`** · file artifact store now, SQLite store planned
 
-**Status:** **(planned)**. No storage layer exists today. This file defines the target
-schema and lifecycle.
+**Status:** the **file-based artifact store is implemented** (`src/storage/artifacts.py`).
+The SQLite schema and lifecycle below are **(planned)**; no database exists yet.
 
 ---
 
-## What it is
+## What exists today: the artifact store
 
-The **SQLite store** is the project's persistent, local record of every run. It is the
-**stigmergic medium** — the shared trace surface through which the agents coordinate:
+`ArtifactStore` writes one build attempt's artifacts under a deterministic path:
+
+```text
+.stigmergy/runs/<run_id>/attempt_<n>/
+  plan.json            # the Plan the attempt was built from
+  graph.py             # the authored source
+  checks.json          # every CheckResult, in order
+  manifest.json        # the accepted GraphManifest
+  build_failure.json   # present only when the attempt failed
+  workspace/           # the sandbox working directory for the attempt
+```
+
+- The same run, attempt and artifact always land on the same path, so an attempt can be
+  replayed and its files inspected by hand.
+- Pydantic models are written with `model_dump_json(indent=2)`; `checks.json` is a JSON
+  array of `CheckResult` objects. Everything is UTF-8.
+- `run_id` is one path component. A separator, `.`/`..` or NUL is rejected.
+- `graph.py` is written on every `write_graph`, including repairs. `plan.json` is written
+  on the first write. `build_failure.json` is written only by a failed attempt.
+
+This layer is a stand-in for the planned SQLite store. `ArtifactStore` is the seam that
+would be replaced; callers depend on it, not on the directory layout.
+
+---
+
+## Planned: the SQLite store
+
+The **SQLite store** would be the project's persistent, local record of every run: the
+**stigmergic medium** — the shared trace surface through which the agents coordinate.
 
 - the **Planner** writes the plan and its tasks;
-- the **Builder** reads the plan's tasks indirectly (via the `Plan`) and writes the
-  `GraphSpec` and the `RunReport`;
+- the **Builder** reads the plan and writes the graph manifest and build artifacts;
 - the **Judger** reads the *persisted tasks* back and writes the `Verdict`.
 
-Because the Judger reads the tasks from SQLite rather than from the Builder's summary,
-the store makes the outcome verifiable and the validation independent.
+Because the Judger would read tasks from SQLite rather than from the Builder's summary,
+the store would make the outcome verifiable and the validation independent.
 
 SQLite is chosen because the project is single-host and educational: one file, no server,
 fully inspectable. A future deployment could swap it for Postgres behind the same
 accessor interface.
 
----
-
-## Tables
+### Tables
 
 The field-level schema (types, nullability) is in `contracts/interfaces.md` §7. The
 logical shape:
@@ -43,8 +67,8 @@ tasks
   relevant_files_json · tools_json · status · created_at
   -- one row per task, persisted BEFORE the Builder runs; read by the Judger
 
-graph_specs
-  spec_id (PK) · run_id (FK) · attempt · spec_json · created_at
+graph_manifests
+  manifest_id (PK) · run_id (FK) · attempt · manifest_json · created_at
 
 runs_report
   report_id (PK) · run_id (FK) · report_json · steps_used
@@ -63,14 +87,12 @@ Notes:
 - **`tasks.task_key`** is the task `id` from the `Plan` (string, e.g. `"1"`), unique per
   run — not a global integer.
 - **`attempt`** increments each time the static graph loops back to `planner_builder`, so a
-  run's history (plan₁ → spec₁ → report₁ → verdict₁ → plan₂ → …) is fully preserved.
-- **Only the `GraphSpec` is stored**, not the compiled LangGraph object. The compiled graph
-  is a build artifact rebuilt per attempt.
+  run's history (plan₁ → manifest₁ → report₁ → verdict₁ → plan₂ → …) is fully preserved.
+- **Only the `GraphManifest` is stored**, not the compiled LangGraph object. The compiled
+  graph is a build artifact rebuilt per attempt.
 - **Statuses** for `runs.status`: `running`, `passed`, `failed`, `budget_exceeded`.
 
----
-
-## Lifecycle
+### Lifecycle (planned)
 
 ```text
 run starts
@@ -78,7 +100,7 @@ run starts
 Planner
   → insert plans(attempt=n), insert tasks[] (status=pending)
 Builder
-  → insert graph_specs(attempt=n)
+  → insert graph_manifests(attempt=n)
 sandbox run
   → insert runs_report, insert artifacts[]
 Judger
@@ -92,27 +114,9 @@ budget breach
 
 ---
 
-## Artifact root
-
-Run artifacts live under a deterministic root:
-
-```text
-<project>/.stigmergy/runs/<run_id>/
-├── attempt_1/
-│   ├── graph_spec.json
-│   ├── nodes/<node_id>/log.txt
-│   ├── report.json
-│   └── artifacts/...        # files a node produced, test reports, diffs
-└── attempt_2/...
-```
-
-The `artifacts` table stores paths relative to the run root so a run can be relocated.
-
----
-
 ## Why persist tasks before execution
 
-This is the load-bearing decision of the whole design (`ADR-2`):
+This is the load-bearing decision of the target design (`ADR-2`):
 
 - the Judger must compare against **what was planned**, not against what the Builder
   claims;
@@ -120,17 +124,22 @@ This is the load-bearing decision of the whole design (`ADR-2`):
 - a **loop-back** needs the previous plan intact so the revised attempt can be diffed
   against it.
 
+None of this is wired yet: the Planner does not persist tasks and there is no Judger.
+
 ---
 
 ## Status: implemented vs. planned
 
-**Implemented today:** nothing.
+**Implemented today**
+
+- `ArtifactStore` in `src/storage/artifacts.py`, with the attempt layout above.
+- Deterministic file names and `run_id` path validation.
 
 **Planned**
 
-- `src/storage/` accessor with the tables above and a migration/bootstrap step.
-- The `.stigmergy/runs/<run_id>/` artifact layout.
-- Status transitions above.
+- A SQLite accessor with the tables above and a migration/bootstrap step.
+- Status transitions above and the Judger's read-back path.
+- Replacing the file store behind the same seam.
 
 ---
 
@@ -139,4 +148,6 @@ This is the load-bearing decision of the whole design (`ADR-2`):
 - Full SQL schema: [`contracts/interfaces.md`](../contracts/interfaces.md) §7.
 - Producers/consumers: [`planner.md`](./planner.md), [`builder.md`](./builder.md),
   [`judger.md`](./judger.md).
-- Persistence decision: [`contracts/decisions.md`](../contracts/decisions.md) `ADR-2`.
+- Build artifacts: [`builder.md`](./builder.md) §"Persisted artifacts".
+- Persistence decision: [`contracts/decisions.md`](../contracts/decisions.md) `ADR-2`,
+  `ADR-10`.

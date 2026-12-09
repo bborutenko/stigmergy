@@ -5,12 +5,13 @@ model, and end-to-end data flow. This is the first read for a newcomer; for deep
 into a single agent see `components/*.md`, and for the exact data contracts see
 `contracts/interfaces.md`.
 
-**Status:** Target architecture. The repository currently implements only the
-**Planner** agent (`src/planner/`) and its **terminal UI** (`src/tui/`,
-`src/main.py`); the **Builder**, **Judger** and **General** agents, the static
-orchestrating graph, the dynamic-graph runtime, the sandbox and the SQLite store are
-marked **(planned)** throughout. The glossary and the contracts are the authoritative
-definitions of the target state.
+**Status:** The repository implements the **Planner** (`src/planner/`), its **terminal UI**
+(`src/tui/`, `src/main.py`), the **General** template (`src/general/`), the shared
+**contracts** (`src/contracts/`), the **workflow authoring library** (`src/workflow/`),
+the **authoring sandbox** (`src/sandbox/`), the **compiler** and the **Builder's build
+phase** (`src/builder/`), and a file-based **artifact store** (`src/storage/`). The
+**Judger**, the static graph, dynamic-graph execution, budget enforcement and SQLite are
+marked **(planned)** throughout.
 
 **Language:** English.
 
@@ -42,7 +43,7 @@ There are exactly **four agent roles**:
 | Agent | Lives in | Responsibility |
 |---|---|---|
 | **Planner** | static graph | Turn the goal into a structured plan: description, tasks, ordered sequence. Gather whatever documents the environment exposes. |
-| **Builder** | static graph | Compile the plan into a dynamic LangGraph (`GraphSpec`), run it in the sandbox, and enforce a step/token budget. |
+| **Builder** | static graph | Author `graph.py` against the workflow DSL, validate it through a five-rung ladder, and accept a `GraphManifest`. Execution and budget enforcement are planned. |
 | **Judger** | static graph | Load the original tasks from SQLite, compare them with the dynamic graph's final report, and decide pass or loop-back. |
 | **General** | dynamic graph | The execution worker, instantiated once per dynamic-graph node from a template, with per-node skills/tools. |
 
@@ -60,10 +61,10 @@ There are exactly **four agent roles**:
   in that order, on every run.
 - **A verifiable outcome.** The Judger validates against the *persisted* plan, not
   against the Builder's own summary of it.
-- **Bounded autonomy.** The Builder estimates steps and tokens up front and enforces a
-  budget during execution.
-- **Isolation.** General agents run in a sandbox; the dynamic graph cannot damage the
-  host or leak secrets.
+- **Bounded autonomy.** Every node declares exact step and token caps, and the run budget
+  is their sum. (Enforcement is planned; only declaration and validation exist today.)
+- **Isolation.** The Builder's authoring step runs in an isolated child process; General
+  agents will run in a sandbox once dynamic-graph execution exists.
 
 **Non-goals (v1)**
 
@@ -82,9 +83,9 @@ There are exactly **four agent roles**:
 │   START ──▶ planner_builder ──────────────────────────────▶ judger ──(pass)──▶ END         │
 │               │  Planner → Plan                            │                              │
 │               │  Plan → SQLite                             │  loads tasks from SQLite     │
-│               │  Plan → Builder → GraphSpec                │  compares to RunReport       │
-│               │  GraphSpec → sandbox → RunReport           │                              │
-│               │  budget guard on the whole execution       │                              │
+│               │  Plan → Builder → GraphManifest            │  compares to RunReport       │
+│               │  GraphManifest → compiler → LangGraph      │                              │
+│               │  budget declared per node (guard planned)  │                              │
 │               │                                            │                              │
 │               └◀──────────── (fail, with Verdict) ─────────┘                              │
 │                                                                                           │
@@ -138,15 +139,17 @@ a prose answer; it is structured data (`contracts/interfaces.md` §2).
 
 **Step B — Builder.** Given the `Plan`, the Builder:
 
-1. compiles the ordered steps into a `GraphSpec` — a declarative description of a
-   LangGraph (nodes, edges, conditional edges/loops, per-node agent configuration,
-   budget);
-2. launches that dynamic graph inside the **sandbox**;
-3. runs the **budget guard** over the whole execution (steps and input/output tokens);
-4. produces a `RunReport` — the dynamic graph's final report plus execution metrics.
+1. has its model write a `graph.py` against the `workflow` authoring DSL — nodes,
+   bounded routes, an entry point, per-node skills, output schemas and an exact
+   `NodeBudget`;
+2. executes that source in the **sandbox** to obtain a validated `GraphManifest`, with a
+   five-rung ladder (`source`, `author`, `structure`, `compile`, `dry_run`) that spends
+   no model tokens;
+3. persists the source, manifest and check results as build artifacts.
 
-A budget breach is terminal in v1: the dynamic graph is aborted, the run ends with an
-error, and the `judger` node is not entered (§9).
+Compiling the manifest into a LangGraph exists (`src/builder/compiler.py`), but executing
+it with real agents and enforcing the budget are **(planned)**. There is no `RunReport`
+yet.
 
 ### 4.2 `judger` (node 2)
 
@@ -168,32 +171,37 @@ success from the persisted plan and the run report (`components/judger.md`).
 ## 5. The dynamic graph lifecycle
 
 ```text
-Plan.plan (ordered steps)
+Plan (ordered tasks)
    │
    ▼
-Builder.compile() ──▶ GraphSpec { nodes, edges, loops, agent per node, budget }
+Builder authors graph.py against the workflow DSL
    │
    ▼
-Builder.estimate() ──▶ Budget (max_steps, max_input_tokens, max_output_tokens)
+sandbox authoring ──▶ GraphManifest { nodes, routes, per-node budgets, plan hash }
    │
    ▼
-sandbox.run(GraphSpec) ──▶ node_1 → node_2 → … (loops allowed) ──▶ RunReport
+compiler ──▶ LangGraph (routing and retry bounds enforced)          [implemented]
+   │
+   ▼
+run with one General agent per node ──▶ RunReport                   [planned]
    │                              │
-   │                              └─ each node = one General agent instance
-   │                                 (template + per-node skills/tools)
+   │                              └─ each node returns a NodeResult{next_node, ...}
    ▼
-budget guard watches every step and every token; on breach → abort (terminal)
+budget is declared per node and summed; enforcement is planned
 ```
 
 Key properties:
 
-- **Loops are allowed, and expected.** A dynamic graph may loop when, for example, a
-  test stage fails and the work must retry. The Builder encodes the loop in the
-  `GraphSpec`; it is not a special case in the static graph.
+- **Loops are allowed, and bounded.** A dynamic graph may loop when a test stage fails
+  and the work must retry. The authored route carries `max_iterations` and an
+  `on_exhausted` fallback, so the compiler cannot run a cycle forever. The loop is
+  expressed in `graph.py`, not special-cased in the static graph.
 - **One agent per node.** Every node is an instance of the **General** template with its
-  own skills, tools and instructions for that step (`components/general-agent.md`).
-- **The report is the handoff.** The dynamic graph's last node produces the
-  `RunReport`; it is what the Judger reads.
+  own instructions, output schema and declared skills (`components/general-agent.md`).
+- **Routing is the agent's decision.** A node returns `NodeResult.next_node`; it may only
+  choose a target declared in its route. There are no routing predicates.
+- **The report is the handoff (planned).** The dynamic graph's last node would produce the
+  `RunReport` the Judger reads. No execution path exists yet.
 
 ---
 
@@ -202,7 +210,7 @@ Key properties:
 | Agent | Graph | Model-facing? | Writes | Reads | Owns |
 |---|---|---|---|---|---|
 | **Planner** | static | yes | SQLite `tasks`, `plans`, artifacts | environment (files, web, SQLite via `run_query`) | the `Plan` |
-| **Builder** | static | yes | SQLite `runs`, `graph_specs`, sandbox | `Plan` | the `GraphSpec`, the budget |
+| **Builder** | static | yes | build artifacts (`graph.py`, `manifest.json`, `checks.json`), sandbox | `Plan` | the authored source, the `GraphManifest`, the declared budget |
 | **Judger** | static | yes | SQLite `verdicts` | SQLite `tasks`, `RunReport` | the `Verdict` |
 | **General** | dynamic | yes | sandbox workspace (per-node) | node inputs, artifacts | its node's output |
 
@@ -228,10 +236,10 @@ goal (user)
 Plan ─────────────── Planner ──▶ SQLite: plans, tasks
   │
   ▼
-GraphSpec ───────────── Builder ──▶ SQLite: graph_specs
+GraphManifest ─────── Builder ──▶ files: manifest.json, graph.py
   │
   ▼
-sandbox execution ──▶ RunReport ──▶ SQLite: runs (+ artifacts)
+compiled LangGraph (implemented) ──▶ execution (planned) ──▶ RunReport ──▶ SQLite (planned)
   │
   ▼
 Verdict ───────────── Judger ──▶ SQLite: verdicts
@@ -252,8 +260,8 @@ tables and lifecycle.
   This is what makes a run auditable and what makes the Judger independent of the
   Builder. (The project name — *stigmergy* — is the biological term for coordination
   through traces left in a shared environment; the SQLite store plays that role here.)
-- **The sandbox** isolates the dynamic graph: its own working directory, an explicit
-  tool allow-list, network policy, and resource limits. See `components/sandbox.md`.
+- **The sandbox** isolates the Builder's authoring step today; the same boundary for
+  dynamic-graph node execution is planned. See `components/sandbox.md`.
 - **The static graph runs outside the sandbox**; it orchestrates, it does not execute
   untrusted generated code.
 
@@ -261,24 +269,24 @@ tables and lifecycle.
 
 ## 9. Budget and failure model
 
-**Budget.** The Builder estimates the run before launch and enforces it during launch:
+**Budget.** Every node declares an exact `NodeBudget { max_steps, max_input_tokens,
+max_output_tokens }`; `Workflow.build()` computes the run budget as the element-wise sum.
+This **declaration and validation are implemented**. There is no runtime guard yet:
+budget **enforcement** is **(planned)**.
 
-- `max_steps` — the number of dynamic-graph super-steps;
-- `max_input_tokens` / `max_output_tokens` — cumulative model tokens.
-
-**On breach (v1).** The budget guard aborts the dynamic graph and the run terminates
-with an error. There is **no automatic retry and no Judger verdict** in this path — the
-run is marked `failed` with `reason = budget_exceeded`. This is the owner's current
-decision ("the graph just stops and the work ends with an error"); smarter handling
-(re-planning under a larger budget, or routing the breach to the Judger) is explicitly
-deferred (`roadmap.md`, `ADR-4`).
+**On breach (v1, planned).** When a guard exists, the dynamic graph aborts and the run
+terminates with an error. There is **no automatic retry and no Judger verdict** in this
+path — the run is marked `failed` with `reason = budget_exceeded`. This is the owner's
+current decision ("the graph just stops and the work ends with an error"); smarter
+handling (re-planning under a larger budget, or routing the breach to the Judger) is
+explicitly deferred (`roadmap.md`, `ADR-4`, `ADR-10`).
 
 **Other failures.**
 
 | Failure | Behaviour |
 |---|---|
 | Planner cannot produce a valid `Plan` | Retry once inside the node; then terminal error. |
-| Builder cannot compile the `GraphSpec` | Terminal error with the compilation diagnostics. |
+| Builder cannot author or validate `graph.py` | Terminal `BuildFailure` with the last rung's diagnostics. |
 | A General node raises | The node records the error; the dynamic graph decides (it may loop, if the graph has a handler). |
 | Judger finds discrepancies | Loop back to `planner_builder` with the `Verdict`. |
 | Budget exceeded | Terminal error, no Judger (v1). |
@@ -289,22 +297,27 @@ deferred (`roadmap.md`, `ADR-4`).
 
 | Area | Today | Target |
 |---|---|---|
+| Contracts | **implemented** (`src/contracts/`: `Plan`, `Task`, `NodeResult`, budget/manifest, diagnostics, `BuildFailure`) | unchanged |
 | Planner | **implemented** (`src/planner/`), structured `Plan` included | add SQLite persistence |
 | Planner tools | **implemented** (`src/tools.py` + `ask_human` in `src/planner/tools.py` + built-ins) | unchanged |
 | TUI | **implemented** (`src/tui/app.py`, `src/tui/stream.py`, `src/main.py`) | add builder/judger/run views |
+| Workflow DSL | **implemented** (`src/workflow/`: `Workflow`, `node`, `route`, `entry`, `build`, `validate_manifest`) | unchanged |
+| Sandbox | **implemented for authoring** (`src/sandbox/`: isolated child, scrubbed env, CPU/time limits, network deny on macOS) | isolate node execution; container |
+| Compiler | **implemented** (`src/builder/compiler.py`: manifest → LangGraph, routing and retry bounds) | unchanged |
+| Builder | **implemented build phase** (`src/builder/`: session, seven tools, five-rung ladder, accept, artifact store) | `run_graph` + budget enforcement + static-graph attempts |
 | Static graph | — | **planned** (`planner_builder` → `judger`, loop) |
-| Builder | — | **planned** (`GraphSpec` compile + run + budget) |
 | Judger | placeholder package (`src/judger/`, empty) | **planned** (validation + verdict) |
-| General agent | **implemented** template (`src/general/`) | per-node skills + sandbox execution |
-| Sandbox | — | **planned** |
+| General agent | **implemented** template (`src/general/`), structured `NodeResult` | enforced per-node skills + sandbox execution |
+| Artifact store | **implemented** file-based (`src/storage/`: `.stigmergy/runs/…`) | SQLite |
 | SQLite store | — | **planned** |
+| Tests | **implemented** (`tests/`, `pytest.ini`; 159 passing) | grow with the run phase |
 
 ---
 
 ## 11. Where to go next
 
 - Per-agent target deep dives: `docs/components/*.md`.
-- Exact data contracts (Plan, Task, GraphSpec, RunReport, Verdict): `docs/contracts/interfaces.md`.
+- Exact data contracts (Plan, Task, NodeResult, GraphManifest, diagnostics, BuildFailure): `docs/contracts/interfaces.md`.
 - Why each decision was made: `docs/contracts/decisions.md`.
 - Delivery order and deferrals: `docs/roadmap.md`.
 - Vocabulary: `docs/CONCEPTS.md`.

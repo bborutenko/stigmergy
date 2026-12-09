@@ -31,9 +31,11 @@ Full architecture, concepts, component deep dives and contracts live in **[`docs
 - [`docs/contracts/`](./docs/contracts/) — data contracts and the ADR log.
 - [`docs/roadmap.md`](./docs/roadmap.md) — delivery order and deferrals.
 
-> The repository currently implements the **Planner** agent and its **terminal UI**; the
-> other agents, the static graph, the sandbox and the SQLite store are documented as the
-> **target** state and marked `(planned)`.
+> The repository currently implements the **Planner** agent and its **terminal UI**, the
+> **General** template, the shared **contracts**, the **workflow** authoring library, the
+> **authoring sandbox**, the **compiler** and the **Builder's build phase**. Dynamic-graph
+> execution, budget enforcement, the static graph, the Judger and SQLite are documented as
+> the **target** state and marked `(planned)`.
 
 ## Stack
 
@@ -49,20 +51,36 @@ src/
   tui/           # terminal UI package
     app.py       #   TUIApp — app-agnostic Textual shell
     stream.py    #   stream rendering (line buffering, tool/interrupt formatting)
-  planner/       # planner agent (agents.py, prompts.py, schemas.py, tools.py)
+  planner/       # planner agent (agents.py, prompts.py, tools.py)
   general/       # General execution template (agents.py, prompts.py)
+  contracts/     # pure pydantic contracts shared by every package
+  workflow/      # the authoring DSL generated graph.py imports; launcher.py
+  sandbox/       # isolated child process for one authoring attempt
+  builder/       # Builder agent, session, tools, check ladder, compiler
+  storage/       # file-based ArtifactStore under .stigmergy/runs/
   judger/        # placeholder package (planned)
   tools.py       # tools shared by the planner and General agents
   settings.py    # configuration via pydantic-settings
+tests/           # pytest suite (contracts, workflow, sandbox, builder)
+pytest.ini
 ```
 
 ## Getting started
 
 ```bash
 uv sync
-# fill in API_KEY, API_PROVIDER and PLANNER_MODEL in .env
+# fill in API_KEY, API_PROVIDER, PLANNER_MODEL, GENERAL_MODEL and BUILDER_MODEL in .env
 uv run python src/main.py
 ```
+
+## Run the tests
+
+```bash
+uv run pytest -q
+```
+
+159 tests at the time of writing. `pytest.ini` sets `pythonpath = src` and
+`testpaths = tests`; the tests need no API key and no network.
 
 ## License
 

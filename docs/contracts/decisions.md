@@ -1,17 +1,19 @@
 # Architectural Decision Record — stigmergy
 
-This file is the ADR log for the **target architecture**. Each decision is recorded as
-**Context / Decision / Consequences**. The decisions are **binding** for the
-implementation; they were taken from the project owner's description of the intended
-agent flow.
+This file is the ADR log. Each decision is recorded as **Context / Decision /
+Consequences**. ADRs 1–9 describe the target architecture and were written before the
+build phase existed; ADR-10 records the design that was actually implemented and
+supersedes them where noted.
 
 Numbering is `ADR-<n>` and follows the order in which the decisions shape the system.
 Where a decision reconciles two statements in the original description, that is stated
 explicitly.
 
 > **Reference conventions.** Code is cited as `path/to/file.py:line`, relative to the repo
-> root. Items not yet in code are marked `(planned)`. The current code is the Planner and
-> its TUI; everything else is planned.
+> root. Items not yet in code are marked `(planned)`. The current code implements the
+> Planner and its TUI, the General template, the shared contracts, the workflow authoring
+> library, the authoring sandbox, the compiler and the Builder's build phase. Executing a
+> dynamic graph and enforcing its budget are still planned.
 
 ---
 
@@ -77,7 +79,10 @@ persisted tasks are the *specification*.
 
 ## ADR-3: The Builder compiles a dynamic LangGraph; loops are first-class
 
-**Status:** Accepted **(planned)**.
+**Status:** Superseded by ADR-10 for the input format. The Builder still compiles a
+dynamic LangGraph with bounded loops, but it no longer consumes or persists a
+`GraphSpec`: the model writes `graph.py` against the `workflow` DSL, and the compiled
+artifact is a `GraphManifest`.
 **Driven by:** `components/builder.md`, `contracts/interfaces.md` §3.
 
 ### Context
@@ -103,7 +108,8 @@ expressed in the spec, not special-cased in the static graph.
 
 ## ADR-4: The budget guard aborts the graph terminally in v1
 
-**Status:** Accepted **(planned)**; recovery strategies **(deferred)**.
+**Status:** Declaration superseded by ADR-10 (an exact `NodeBudget` is now required per
+node); the terminal-abort enforcement is still **(planned)**. No budget guard runs yet.
 **Driven by:** `components/builder.md` §"The budget guard", `ARCHITECTURE.md` §9,
 `roadmap.md` §3.
 
@@ -157,7 +163,9 @@ terminal failure (budget / non-recoverable error).
 
 ## ADR-6: One General template, instantiated per node with dynamic skills
 
-**Status:** Accepted **(planned)**.
+**Status:** Accepted; the template and per-node instantiation are **implemented** by
+ADR-10. Per-node skill *restriction* is declared in the manifest but not yet enforced:
+every instance currently receives the same shared envelope.
 **Driven by:** `components/general-agent.md`, `contracts/interfaces.md` §3.
 
 ### Context
@@ -184,7 +192,9 @@ selections of the same template, not separate classes.
 
 ## ADR-7: The dynamic graph runs in an isolated sandbox
 
-**Status:** Accepted **(planned)**.
+**Status:** Partially implemented by ADR-10: an isolation boundary exists for the
+Builder's *authoring* step only. Isolation for dynamic-graph node execution is
+**(planned)**.
 **Driven by:** `components/sandbox.md`, `ARCHITECTURE.md` §8.
 
 ### Context
@@ -258,3 +268,76 @@ later without changing the agents.
   limited.
 - **Neutral:** the name "stigmergy" is an analogy for coordination-through-traces; there
   is no message broker or pheromone bus.
+
+---
+
+## ADR-10: The Builder authors Python against a workflow DSL; only trusted code compiles the manifest
+
+**Status:** Implemented for the authoring/build phase (`src/contracts/`, `src/workflow/`,
+`src/sandbox/`, `src/builder/`, `src/storage/`). Executing the dynamic graph and
+enforcing its budget are **(planned)**. Supersedes the `GraphSpec` form of ADR-3 and the
+budget declaration in ADR-4.
+**Driven by:** `components/builder.md`, `components/sandbox.md`,
+`components/general-agent.md`, `contracts/interfaces.md` §3.
+
+### Context
+The earlier design had the model emit a declarative `GraphSpec` (nodes, edges, a named
+routing predicate). That makes the model responsible for a schema it cannot test, and it
+leaves loop safety and node output shape implicit. The build phase that was implemented
+instead has the model write ordinary Python against a small authoring library, and runs
+that file in an isolated child process to obtain a validated data manifest. Only trusted
+code turns the manifest into a LangGraph.
+
+### Decision
+
+1. **Authored source, then data, then graph.** The Builder's model writes `graph.py`
+   against `src/workflow/`: `Workflow(plan)`, `node(...)`, `route(...)`, `entry(...)`,
+   `build()`. The sandbox executes it via `workflow/launcher.py` and returns a
+   `GraphManifest` (pure data). `builder/compiler.py` is the only code that constructs a
+   LangGraph. The model never builds a `StateGraph` and never runs the dynamic graph.
+2. **The agent chooses the route; there are no predicates.** Each node returns a
+   `NodeResult` whose `next_node` is the routing decision. A node may only choose a
+   target declared in its `RouteManifest.targets`; the compiler enforces this at run time
+   (`RoutingError`). Back-edges are bounded by `RouteManifest.max_iterations` with an
+   `on_exhausted` fallback, and `problem` is required when returning to a node that
+   already ran. The predicate registry is gone.
+3. **Per-node output schemas.** A builder may declare a `NodeResult` subclass with extra
+   fields as a node's `output_schema`. The manifest stores its JSON Schema, and the
+   General instance is built with `ToolStrategy(<schema>)`, so the structured result is a
+   tool call rather than prose.
+4. **Exact per-node budgets, summed into a run budget.** Every node declares a
+   `NodeBudget(max_steps, max_input_tokens, max_output_tokens)`, all required and at
+   least 1. `Workflow.build()` computes the run budget as the element-wise sum.
+   Enforcement is deferred: only declaration and validation exist today.
+5. **A five-rung verification ladder costs no model tokens.** `builder/checks.py` runs
+   `source` (parse, imports, entrypoint), `author` (execute in the sandbox), `structure`
+   (validate the manifest), `compile` (build the LangGraph) and `dry_run` (execute it
+   with `FakeNodeFactory`). The dry run never uses a real provider; a passing dry run
+   proves the graph compiles and routes inside its declared budget, not that the plan's
+   work was done.
+6. **Isolation is hygiene, not a security boundary (on macOS).** The authoring child runs
+   under `python -I`, a scrubbed environment with no API key, a per-attempt working
+   directory, `RLIMIT_CPU`, a wall-clock timeout with process-group kill, and a
+   `sandbox-exec` deny-network profile when available. `RLIMIT_AS` cannot be lowered on
+   macOS, so there is no memory limit. A container is the documented next step before
+   shell execution, package installation or multi-user use.
+7. **Build failures are observations, not reports.** A failed attempt is persisted as a
+   `BuildFailure` (reason, attempt, repairs, source hash, last rung, codes, detail). It is
+   never synthesised into a `RunReport`; there is no run yet.
+
+### Consequences
+- **Positive:** the model writes a language it can reason about and the system validates
+  it in layers; routing safety and loop bounds are structural rather than prompt-only;
+  every check up to and including the dry run is deterministic and offline; the artifact
+  of a build is inspectable JSON plus the source that produced it.
+- **Negative:** the authoring library is a public surface that must stay small and
+  stable; the model can still write a graph that is structurally valid but semantically
+  wrong, which only execution and the Judger can catch.
+- **Neutral:** `BUILD_MAX_ATTEMPTS` exists in settings but nothing consumes it until the
+  static graph is implemented; the file-based `ArtifactStore` is a placeholder for the
+  SQLite store.
+
+### Deferred
+Executing the dynamic graph (`run_graph`), budget enforcement, the static graph that
+consumes `BUILD_MAX_ATTEMPTS`, the Judger's loop-back, SQLite persistence, per-node skill
+restriction below the shared envelope, and TUI rendering of plans/builds.

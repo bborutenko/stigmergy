@@ -4,7 +4,7 @@
 > OpenRouter · static-graph node `planner_builder` (role A)
 
 **Status:** the Planner agent itself is **implemented** (`src/planner/agents.py`,
-`src/planner/prompts.py`, `src/planner/tools.py`, `src/planner/schemas.py`), including
+`src/planner/prompts.py`, `src/planner/tools.py`), including
 its **structured `Plan` output**. The **SQLite persistence** described below is
 **(planned)**.
 
@@ -58,7 +58,7 @@ data; plan only from materials actually read; use `ask_human` sparingly.
 
 The Planner's output is **structured data**, not prose, and it is enforced by the agent's
 `response_format` (`ToolStrategy(Plan)` in `src/planner/agents.py`). The schema lives in
-`src/planner/schemas.py`; the full contract is in `contracts/interfaces.md` §2.
+`src/contracts/plans.py`; the full contract is in `contracts/interfaces.md` §2.
 
 ```jsonc
 {
@@ -107,7 +107,7 @@ The system prompt (`src/planner/prompts.py`) establishes:
 
 - **Gather context before planning.** Use the tools; do not invent facts about files or
   data that were not inspected.
-- **Structured output.** The final answer is the `Plan` object from `schemas.py`; the
+- **Structured output.** The final answer is the `Plan` object from `contracts/plans.py`; the
   prompt spells out each field (description, tasks, sequence) and what to put in it.
 - **Atomic, verifiable tasks.** Each task is one clear action with a way to check it
   succeeded, and the executor can follow the sequence top to bottom.
@@ -140,7 +140,7 @@ docstring crashes the `@tool` decorator, so every tool keeps one.
   `TodoListMiddleware`, and the trimmed `HarnessProfile`.
 - Custom tools `search`, `fetch_url`, `run_query` (shared from `src/tools.py`) and the
   planner-only `ask_human`.
-- Structured `Plan` output (`src/planner/schemas.py`) emitted through
+- Structured `Plan` output (`src/contracts/plans.py`) emitted through
   `ToolStrategy(Plan)`, with `sequence` validation.
 
 **Planned**

@@ -1,12 +1,18 @@
 """The General agent template.
 
-One template, one instance per dynamic-graph node. Instances differ only in
-their node instructions (and, later, in the skills the Builder grants them).
+One template, one instance per dynamic-graph node. Instances differ in their
+node instructions, in the skills the Builder grants them, and in the structured
+result schema the caller supplies.
 
-Shell execution stays disabled until ``src/sandbox/`` exists: a General node must
-not run commands against the host, because the dynamic graph is generated at
-runtime (ARCHITECTURE §3, ``components/sandbox.md``).
+Shell execution stays disabled for General nodes: a General node must not run
+commands against the host, because the dynamic graph is generated at runtime
+(ARCHITECTURE §3, ``components/sandbox.md``). The sandbox in ``src/sandbox/``
+currently isolates only the Builder's authoring step, not node execution.
 """
+
+from __future__ import annotations
+
+from typing import Any
 
 from deepagents import (
     GeneralPurposeSubagentProfile,
@@ -15,9 +21,12 @@ from deepagents import (
     register_harness_profile,
 )
 from langchain.agents.middleware import TodoListMiddleware
+from langchain.agents.structured_output import ToolStrategy
 from langchain.chat_models import init_chat_model
 from langgraph.checkpoint.memory import MemorySaver
+from langgraph.graph.state import CompiledStateGraph
 
+from contracts import NodeResult
 from settings import st
 from tools import fetch_url, run_query, search
 
@@ -37,16 +46,19 @@ register_harness_profile(
 memory = MemorySaver()
 
 
-def build_general_agent(*, instructions: str | None = None):
+def build_general_agent(
+    *, instructions: str, output_schema: dict[str, Any]
+) -> CompiledStateGraph:
     """Build one General instance for a dynamic-graph node.
 
     Args:
-        instructions: The node's own instructions from the `GraphSpec`. They are
-            appended to the base policy, never replace it.
+        instructions: The node's own instructions. They are appended to the base
+            policy, never replace it.
+        output_schema: JSON Schema of the structured result the node must return.
+            The caller owns it: a ``NodeResult`` subclass extended with
+            node-specific fields is the normal case.
     """
-    system_prompt = pr.SYSTEM_PROMPT
-    if instructions:
-        system_prompt += "\nNODE INSTRUCTIONS\n" + instructions.strip() + "\n"
+    system_prompt = pr.SYSTEM_PROMPT + "\nNODE INSTRUCTIONS\n" + instructions.strip() + "\n"
 
     return create_deep_agent(
         model=init_chat_model(st.general_model, api_key=st.API_KEY),
@@ -54,10 +66,19 @@ def build_general_agent(*, instructions: str | None = None):
         # The filesystem tools come from deepagents; these three are the shared
         # custom ones. `ask_human` is planner-only.
         tools=[search, fetch_url, run_query],
+        # The node's final answer is a typed object, not prose: ToolStrategy is a
+        # tool call, so it works with every provider. A JSON Schema dict is
+        # accepted directly, which lets the caller extend NodeResult per node.
+        response_format=ToolStrategy(output_schema),
         checkpointer=memory,
         middleware=[TodoListMiddleware()],
     )
 
 
-# Default instance: a General node with no node-specific instructions yet.
-general = build_general_agent()
+# Default instance: a standalone General node with no node-specific extension of
+# the result schema, so it returns the plain `NodeResult`. Its instructions are
+# the node-level default only — the base policy is prepended by the factory.
+general = build_general_agent(
+    instructions=pr.DEFAULT_INSTRUCTIONS,
+    output_schema=NodeResult.model_json_schema(),
+)

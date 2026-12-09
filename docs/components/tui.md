@@ -81,12 +81,14 @@ interpreted as markup.
 ## Planned: multi-agent run view
 
 The target TUI for the full system (Stage 7, `roadmap.md`) shows the whole run, not just
-the planner chat:
+the planner chat. **None of this is wired into the TUI today**, and no run state exists
+to feed it:
 
 - **plan panel** — the `Plan` description, tasks and execution sequence;
-- **graph panel** — the compiled `GraphSpec`: nodes, edges and loops;
+- **graph panel** — the accepted `GraphManifest`: nodes, routes and bounded loops, plus
+  the verification-ladder results and any `BuildFailure` diagnostics from the attempt;
 - **execution panel** — live node-by-node progress of the dynamic graph, and the budget
-  meter (steps / input tokens / output tokens against the ceiling);
+  meter (steps / input tokens / output tokens against the declared ceiling);
 - **verdict panel** — the Judger's `Verdict` and any discrepancies, with the loop-back
   attempt number.
 
@@ -102,7 +104,7 @@ surfaces.
 
 - `TUIApp` shell and `StigmergyApp` planner chat.
 - Threaded streaming, tool-call rendering, interrupt/resume, error containment.
-- Responsive layout verified at several window sizes; `textual>=8.2.8` dependency.
+- `textual>=8.2.8` dependency.
 - Run command: `uv run python src/main.py`.
 
 **Planned**

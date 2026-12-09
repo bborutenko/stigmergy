@@ -11,7 +11,7 @@ from langgraph.checkpoint.memory import MemorySaver
 
 from settings import st
 from tools import fetch_url, run_query, search
-from planner.schemas import Plan
+from contracts import Plan
 from planner.tools import ask_human
 
 from . import prompts as pr
@@ -35,7 +35,7 @@ memory = MemorySaver()
 # what those cannot do.
 # The model is initialized explicitly so the API key from settings is passed
 # through (pydantic-settings does not export .env into os.environ).
-# The final answer is the typed `Plan` object (planner/schemas.py), not prose:
+# The final answer is the typed `Plan` object (contracts/plans.py), not prose:
 # ToolStrategy works with every provider (it is a tool call), whereas a provider
 # strategy would depend on native JSON-schema support.
 planner = create_deep_agent(

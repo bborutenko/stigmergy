@@ -87,15 +87,17 @@ count on the Judger loop in v1; the budget guard is the runaway protection.
 
 ## Tools
 
-The Judger needs only read access:
+The Judger's tool set is **not designed yet**. The only certain access needs are read
+paths; whether they are tools called by the model or plain functions around it is open.
 
-| Tool | Purpose |
+| Need | Source |
 |---|---|
-| `load_tasks(run_id)` | read persisted tasks from SQLite |
-| `load_run_report(run_id)` | read the dynamic graph's `RunReport` |
-| `read_artifact(path)` | inspect artifacts referenced by the report (test logs, diffs) |
+| read persisted tasks | SQLite store (planned) |
+| read the dynamic graph's `RunReport` | run result (planned) |
+| inspect build artifacts (check results, test reports, diffs) | files under `.stigmergy/runs/<run_id>/attempt_N/` |
 
-Schemas: `contracts/interfaces.md` §5.
+No tool is implemented. In particular, no `read_artifact` tool exists today, and none is
+committed to here.
 
 ---
 
