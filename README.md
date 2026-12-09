@@ -1,39 +1,65 @@
 # Stigmergy
 
-An educational project exploring a **hybrid architecture for multi-agent systems** built with
-[LangChain](https://python.langchain.com/), [LangGraph](https://langchain-ai.github.io/langgraph/)
+An educational project exploring a **hybrid architecture for multi-agent systems** built
+with [LangChain](https://python.langchain.com/), [LangGraph](https://langchain-ai.github.io/langgraph/)
 and [deepagents](https://github.com/langchain-ai/deepagents).
 
 ## Core idea
 
-The system uses a **fixed, predefined graph** as its backbone. Inside this graph, the model
-itself builds a step-by-step plan (a template) from a given task, and then autonomously runs
-that loop — executing the steps it created without further orchestration.
+The system uses a **fixed, predefined (static) graph** as its backbone. Inside it, an AI
+**Planner** agent is given a free-form goal and the freedom to decompose it into a
+complete, ordered plan of tasks. The tasks are persisted to a local **SQLite** store. A
+**Builder** agent then compiles the plan into a **dynamic LangGraph** — whose nodes are
+sandboxed **General** agents — and runs it under a step/token **budget**. Finally a
+**Judger** agent compares the run's report against the persisted tasks and either ends the
+run or loops back to the start with the discrepancies.
 
-- **Fixed graph** — the overall control flow is static and predictable.
-- **Self-generated step template** — the model decomposes the task into concrete steps at runtime.
-- **Autonomous loop** — once the template exists, the agent drives its own execution cycle.
+There are four agent roles:
+
+- **Planner** — turns the goal into `overview / tasks / ordered steps`.
+- **Builder** — builds the dynamic graph from the plan, runs it in a sandbox, enforces the budget.
+- **Judger** — validates the result against the persisted plan; loops back on failure.
+- **General** — the per-node execution agent, instantiated from one template with dynamic skills.
+
+## Documentation
+
+Full architecture, concepts, component deep dives and contracts live in **[`docs/`](./docs/README.md)**:
+
+- [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) — the two graphs and the end-to-end flow.
+- [`docs/CONCEPTS.md`](./docs/CONCEPTS.md) — the glossary.
+- [`docs/components/`](./docs/components/) — Planner, Builder, Judger, General agent, sandbox, storage, TUI.
+- [`docs/contracts/`](./docs/contracts/) — data contracts and the ADR log.
+- [`docs/roadmap.md`](./docs/roadmap.md) — delivery order and deferrals.
+
+> The repository currently implements the **Planner** agent and its **terminal UI**; the
+> other agents, the static graph, the sandbox and the SQLite store are documented as the
+> **target** state and marked `(planned)`.
 
 ## Stack
 
 - Python 3.14, managed with [uv](https://docs.astral.sh/uv/)
 - LangChain, LangGraph, deepagents, Pydantic / pydantic-settings
+- Textual (terminal UI)
 
 ## Project layout
 
 ```
 src/
-  main.py      # entry point
-  agents.py    # agent definitions (planner built on deepagents)
-  prompts.py   # system prompts
-  settings.py  # configuration via pydantic-settings
-  tui.py       # terminal UI
+  main.py        # entry point (PlannerApp TUI)
+  planner/       # planner agent (agents.py, prompts.py, tools.py)
+  judger/        # placeholder package (planned)
+  settings.py    # configuration via pydantic-settings
+  tui.py         # app-agnostic terminal UI layer
 ```
 
 ## Getting started
 
 ```bash
 uv sync
-# fill in your API keys in .env
-uv run python -m src.main
+# fill in API_KEY, API_PROVIDER and PLANNER_MODEL in .env
+uv run python src/main.py
 ```
+
+## License
+
+Released under the [MIT License](./LICENSE).
