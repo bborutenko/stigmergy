@@ -11,7 +11,9 @@ import pytest
 
 import main as main_module
 from main import STATUS_IDLE, StigmergyApp, parse_args
+from textual.widgets import Input
 from tui import TUIApp
+from tui.app import DEFAULT_PLACEHOLDER
 
 
 def _app_with_recorders() -> tuple[StigmergyApp, list[str], list[str]]:
@@ -45,43 +47,43 @@ def test_phase_events_update_the_status_and_write_a_chat_line() -> None:
 
     # on_mount sets the idle status before the events arrive.
     assert statuses[0] == STATUS_IDLE
-    assert statuses[1:] == ["Планирую…", "План готов"]
-    assert lines[-2:] == ["Планирую…", "План готов"]
+    assert statuses[1:] == ["Planning…", "Plan ready"]
+    assert lines[-2:] == ["Planning…", "Plan ready"]
 
 
 def test_a_started_step_updates_the_status_and_writes_a_chat_line() -> None:
     statuses, lines = _drive(
-        [{"kind": "node", "name": "Написать отчёт", "status": "started", "detail": "1"}]
+        [{"kind": "node", "name": "Write report", "status": "started", "detail": "1"}]
     )
 
-    assert statuses[-1] == "Выполняю шаг: Написать отчёт"
-    assert lines[-1] == "Выполняю шаг: Написать отчёт"
+    assert statuses[-1] == "Running step: Write report"
+    assert lines[-1] == "Running step: Write report"
 
 
 def test_a_finished_step_updates_the_status_without_a_chat_line() -> None:
     statuses, lines = _drive(
-        [{"kind": "node", "name": "Написать отчёт", "status": "finished", "detail": "1"}]
+        [{"kind": "node", "name": "Write report", "status": "finished", "detail": "1"}]
     )
 
-    assert statuses[-1] == "Шаг Написать отчёт завершён"
+    assert statuses[-1] == "Step Write report finished"
     # One line per running step; a completed step would only bury the output.
-    assert "Шаг Написать отчёт завершён" not in lines
+    assert "Step Write report finished" not in lines
 
 
 def test_a_failed_step_updates_the_status_without_a_chat_line() -> None:
     statuses, lines = _drive(
-        [{"kind": "node", "name": "Написать отчёт", "status": "failed", "detail": "1"}]
+        [{"kind": "node", "name": "Write report", "status": "failed", "detail": "1"}]
     )
 
-    assert statuses[-1] == "Шаг Написать отчёт не удался"
-    assert "Шаг Написать отчёт не удался" not in lines
+    assert statuses[-1] == "Step Write report failed"
+    assert "Step Write report failed" not in lines
 
 
 def test_malformed_events_still_update_the_status_but_never_join_the_chat() -> None:
     statuses, lines = _drive([{"kind": "mystery"}, {}])
 
-    assert statuses[-2:] == ["Работаю…", "Работаю…"]
-    assert lines == ["Опиши задачу и нажми Enter."]
+    assert statuses[-2:] == ["Working…", "Working…"]
+    assert lines == ["Describe a task and press Enter."]
 
 
 def test_consume_custom_ignores_anything_that_is_not_a_dict() -> None:
@@ -139,7 +141,7 @@ def test_main_exits_two_when_the_workspace_does_not_exist(
 
     assert excinfo.value.code == 2
     captured = capsys.readouterr()
-    assert f"Ошибка: рабочая папка не найдена: {missing}" in captured.err
+    assert f"Error: working folder not found: {missing}" in captured.err
 
 
 def test_main_points_the_run_at_the_resolved_workspace(
@@ -170,7 +172,7 @@ def test_main_points_the_run_at_the_resolved_workspace(
 
     assert started["ran"] is True
     assert started["startup_lines"] == (
-        f"Рабочая папка: {workspace.resolve()}",
+        f"Working folder: {workspace.resolve()}",
     )
     assert main_module.os.environ["WORKSPACE_ROOT"] == str(workspace.resolve())
     assert configured == [workspace.resolve()]
@@ -245,7 +247,7 @@ def test_main_configures_logging_after_the_workspace_and_before_the_app(
 
 
 def test_tui_app_writes_startup_lines_before_the_hint() -> None:
-    app = TUIApp(startup_lines=("Рабочая папка: /tmp/project",))
+    app = TUIApp(startup_lines=("Working folder: /tmp/project",))
     written: list[str] = []
     app.write_system = lambda text: written.append(text)  # type: ignore[method-assign]
 
@@ -256,9 +258,34 @@ def test_tui_app_writes_startup_lines_before_the_hint() -> None:
     asyncio.run(scenario())
 
     assert written == [
-        "Рабочая папка: /tmp/project",
-        "Опиши задачу и нажми Enter.",
+        "Working folder: /tmp/project",
+        "Describe a task and press Enter.",
     ]
+
+
+# ----- TUI shell: the placeholder the user first sees -----
+
+
+def test_default_placeholder_is_the_full_english_intro() -> None:
+    assert DEFAULT_PLACEHOLDER == (
+        "Hi! Describe a task — I'll plan it, build a task graph, run it and review "
+        "the result."
+    )
+
+
+def test_set_input_enabled_without_a_placeholder_falls_back_to_the_default() -> None:
+    app = TUIApp()
+
+    async def scenario() -> None:
+        async with app.run_test():
+            prompt = app.query_one("#prompt", Input)
+            # Move it away from the default first, so the fallback is what
+            # restores it rather than the initial compose value.
+            prompt.placeholder = "temporary"
+            app.set_input_enabled(True, placeholder=None)
+            assert prompt.placeholder == DEFAULT_PLACEHOLDER
+
+    asyncio.run(scenario())
 
 
 # ----- graph run: what reaches the log, never the prompt or payload -----

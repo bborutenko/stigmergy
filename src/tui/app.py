@@ -16,8 +16,8 @@ from textual.widgets import Footer, Header, Input, RichLog, Static
 MessageHandler = Callable[[str], Awaitable[None]]
 
 DEFAULT_PLACEHOLDER = (
-    "Привет! Опиши задачу — я составлю план, соберу граф, выполню его "
-    "и проверю результат."
+    "Hi! Describe a task — I'll plan it, build a task graph, run it and review "
+    "the result."
 )
 
 
@@ -69,7 +69,7 @@ class TUIApp(App):
     def on_mount(self) -> None:
         for line in self.startup_lines:
             self.write_system(line)
-        self.write_system("Опиши задачу и нажми Enter.")
+        self.write_system("Describe a task and press Enter.")
         self.query_one("#prompt", Input).focus()
 
     # ----- terminal output -----

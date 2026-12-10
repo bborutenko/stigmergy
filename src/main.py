@@ -51,9 +51,9 @@ from tui import TUIApp
 from tui.phases import describe_event, is_phase_event
 from tui.stream import StreamWriter, format_interrupt, get_field, message_text, preview
 
-STATUS_IDLE = "ожидаю задачу"
-STATUS_RUNNING = "Работаю…"
-STATUS_AWAITING = "жду вашего ответа"
+STATUS_IDLE = "waiting for a task"
+STATUS_RUNNING = "Working…"
+STATUS_AWAITING = "waiting for your answer"
 
 logger = get_logger("main")
 
@@ -67,7 +67,7 @@ class StigmergyApp(TUIApp):
     """
 
     TITLE = "stigmergy"
-    SUB_TITLE = "запуск"
+    SUB_TITLE = "run"
 
     def __init__(
         self, agent: Any = None, startup_lines: Sequence[str] = ()
@@ -96,7 +96,7 @@ class StigmergyApp(TUIApp):
     async def handle_message(self, user_text: str) -> None:
         if self.awaiting_answer and self.thread_id is not None:
             self.awaiting_answer = False
-            self._begin_run("Продолжаю…")
+            self._begin_run("Continuing…")
             self._run_stream(user_text, self.thread_id, resume=True)
             return
 
@@ -107,7 +107,7 @@ class StigmergyApp(TUIApp):
     def _begin_run(self, status: str) -> None:
         self._announced_tools.clear()
         self.set_status(status)
-        self.set_input_enabled(False, placeholder="Работаю…")
+        self.set_input_enabled(False, placeholder="Working…")
 
     def on_mount(self) -> None:
         # TUIApp.on_mount runs on its own (Textual dispatches the MRO handlers).
@@ -268,7 +268,9 @@ class StigmergyApp(TUIApp):
             self.awaiting_answer = True
             self.write_prompt(question)
             self.set_status(STATUS_AWAITING)
-            self.set_input_enabled(True, placeholder="Ответь на вопрос и нажми Enter...")
+            self.set_input_enabled(
+                True, placeholder="Answer the question and press Enter…"
+            )
         else:
             self.awaiting_answer = False
             self.set_status(STATUS_IDLE)
@@ -283,13 +285,16 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     arguments keeps working from the repository root.
     """
     parser = argparse.ArgumentParser(
-        description="stigmergy — терминальный интерфейс мультиагентного запуска"
+        description="stigmergy — terminal interface for a multi-agent run"
     )
     parser.add_argument(
         "--workspace",
         metavar="PATH",
         default=os.environ.get("WORKSPACE_ROOT", "."),
-        help="папка, с которой работает система (по умолчанию WORKSPACE_ROOT или текущая)",
+        help=(
+            "folder the system works in (defaults to WORKSPACE_ROOT or the "
+            "current directory)"
+        ),
     )
     return parser.parse_args(argv)
 
@@ -298,7 +303,7 @@ def main() -> None:
     args = parse_args(sys.argv[1:])
     workspace = Path(args.workspace).expanduser().resolve()
     if not workspace.is_dir():
-        print(f"Ошибка: рабочая папка не найдена: {args.workspace}", file=sys.stderr)
+        print(f"Error: working folder not found: {args.workspace}", file=sys.stderr)
         raise SystemExit(2)
 
     # Must be set before any module reads settings: the agents' backend and the
@@ -308,7 +313,7 @@ def main() -> None:
     # Only after the workspace is known valid and set: an invalid workspace
     # exits above without creating a log, and settings read WORKSPACE_ROOT.
     configure_logging(workspace)
-    StigmergyApp(startup_lines=(f"Рабочая папка: {workspace}",)).run()
+    StigmergyApp(startup_lines=(f"Working folder: {workspace}",)).run()
 
 
 if __name__ == "__main__":

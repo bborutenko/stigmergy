@@ -3,7 +3,7 @@
 > Path: **`src/tui/`** (`app.py`, `stream.py`, `phases.py`) + **`src/main.py`** · Textual terminal interface
 
 **Status:** the **multi-agent run view is implemented**: the TUI runs the whole static
-graph (plan → build → execute → judge) and shows its progress in Russian. The richer
+graph (plan → build → execute → judge) and shows its progress in English. The richer
 per-panel view described at the end is **(planned)**.
 
 ---
@@ -29,7 +29,7 @@ the graph wiring:
   `message_text` normalise messages and tool payloads, `format_interrupt` renders the
   `ask_human` question.
 - **`src/tui/phases.py` — progress labels.** Pure `describe_event(event) -> str` over the
-  graph's custom event dicts; Russian, friendly, no code identifiers. Also
+  graph's custom event dicts; English, friendly, no code identifiers. Also
   `is_phase_event(event)`. Imports nothing from the graph or the agents, so the TUI stays
   importable without building one.
 - **`src/main.py` — `StigmergyApp(TUIApp)`.** The wiring class: it owns the compiled static
@@ -41,8 +41,8 @@ the graph wiring:
 
 The run is rooted in a workspace, chosen with `--workspace PATH` (or the `WORKSPACE_ROOT`
 environment variable, which is the default for the flag). `src/main.py` resolves it, sets
-`WORKSPACE_ROOT` before any agent is built, and writes one line at startup — `Рабочая
-папка: <path>` — through `write_system`, so the folder a run touched is always visible.
+`WORKSPACE_ROOT` before any agent is built, and writes one line at startup — `Working
+folder: <path>` — through `write_system`, so the folder a run touched is always visible.
 
 Inside the agents, that root is a `LocalShellBackend(root_dir=workspace_root(),
 virtual_mode=True)` (`src/workspace.py`): the built-in file tools then read and write the
@@ -80,27 +80,27 @@ event through `tui.phases.describe_event`:
 - a **finished**/**failed** event writes a chat line for a phase; for a dynamic step it
   only updates the status line, so a long run does not bury the agent's text;
 - a phase `detail` of `"attempt N"` with `N > 1` becomes a retry label
-  ("Уточняю план (попытка 2)…").
+  ("Refining the plan (attempt 2)…").
 
-The labels are Russian and free of code terms:
+The labels are English and free of code terms:
 
 | Event | Line |
 |---|---|
-| plan started | `Планирую…` (retry: `Уточняю план (попытка 2)…`) |
-| plan finished / failed | `План готов` / `Не удалось составить план` |
-| build started | `Выстраиваю граф задач…` |
-| build finished / failed | `Граф задач готов` / `Не удалось собрать граф задач` |
-| execute started | `Запускаю выполнение…` |
-| execute finished / failed | `Выполнение завершено` / `Выполнение прервано` |
-| judge started | `Проверяю результат…` |
-| judge finished / failed | `Проверка завершена` / `Проверка не удалась` |
-| step started | `Выполняю шаг: {name}` |
-| step finished / failed | `Шаг {name} завершён` / `Шаг {name} не удался` |
-| anything unknown | `Работаю…` |
+| plan started | `Planning…` (retry: `Refining the plan (attempt 2)…`) |
+| plan finished / failed | `Plan ready` / `Could not produce a plan` |
+| build started | `Building the task graph…` |
+| build finished / failed | `Task graph ready` / `Could not build the task graph` |
+| execute started | `Executing…` |
+| execute finished / failed | `Execution finished` / `Execution interrupted` |
+| judge started | `Reviewing the result…` |
+| judge finished / failed | `Review finished` / `Review failed` |
+| step started | `Running step: {name}` |
+| step finished / failed | `Step {name} finished` / `Step {name} failed` |
+| anything unknown | `Working…` |
 
-The input placeholder describes the whole run: "Привет! Опиши задачу — я составлю план,
-соберу граф, выполню его и проверю результат." While a run is active it becomes
-`Работаю…`.
+The input placeholder describes the whole run: "Hi! Describe a task — I'll plan it,
+build a task graph, run it and review the result." While a run is active it becomes
+`Working…`.
 
 ---
 
@@ -113,8 +113,8 @@ graph inside the static graph, and LangGraph does not bubble an interrupt out of
 not pause the whole run yet, and the resume path below is retained but not reachable from
 a normal run:
 
-1. the question is rendered as `Question: …`, status becomes `жду вашего ответа`, and
-   the input is re-enabled;
+1. the question is rendered as `Question: …`, status becomes `waiting for your answer`,
+   and the input is re-enabled;
 2. the next input resumes the run with `Command(resume=text)` on the **same**
    `thread_id`;
 3. a brand-new task mints a new `uuid4()` thread, and `initial_state(goal)` seeds it.
@@ -126,9 +126,9 @@ States:
 
 | State | Status line | Input |
 |---|---|---|
-| idle | `ожидаю задачу` | enabled, normal placeholder |
-| running | `Работаю…` (then the latest phase/step label) | disabled |
-| awaiting answer | `жду вашего ответа` | enabled, answer placeholder |
+| idle | `waiting for a task` | enabled, normal placeholder |
+| running | `Working…` (then the latest phase/step label) | disabled |
+| awaiting answer | `waiting for your answer` | enabled, answer placeholder |
 
 ---
 

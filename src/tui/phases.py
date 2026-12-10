@@ -3,7 +3,7 @@
 The graph reports progress as small JSON-shaped dicts (see ``events.py``): a
 ``kind`` (``phase`` for one of the fixed phases, ``node`` for one step of the
 dynamic graph), a ``name``, a ``status`` and a ``detail``. This module is the
-only place that turns them into text the user reads: Russian, friendly, and
+only place that turns them into text the user reads: English, friendly, and
 free of code-level identifiers.
 
 It is deliberately pure: a function over a plain dict, with no import of
@@ -13,33 +13,33 @@ without building an agent or reading a settings file.
 
 from __future__ import annotations
 
-NEUTRAL = "Работаю…"
+NEUTRAL = "Working…"
 
 # Label for a phase that is starting for the first time.
 _PHASE_STARTED = {
-    "plan": "Планирую…",
-    "build": "Выстраиваю граф задач…",
-    "execute": "Запускаю выполнение…",
-    "judge": "Проверяю результат…",
+    "plan": "Planning…",
+    "build": "Building the task graph…",
+    "execute": "Executing…",
+    "judge": "Reviewing the result…",
 }
 
 # A retry is a different action for the planner: it refines the previous plan.
 _PHASE_RETRY_STARTED = {
-    "plan": "Уточняю план",
+    "plan": "Refining the plan",
 }
 
 _PHASE_FINISHED = {
-    "plan": "План готов",
-    "build": "Граф задач готов",
-    "execute": "Выполнение завершено",
-    "judge": "Проверка завершена",
+    "plan": "Plan ready",
+    "build": "Task graph ready",
+    "execute": "Execution finished",
+    "judge": "Review finished",
 }
 
 _PHASE_FAILED = {
-    "plan": "Не удалось составить план",
-    "build": "Не удалось собрать граф задач",
-    "execute": "Выполнение прервано",
-    "judge": "Проверка не удалась",
+    "plan": "Could not produce a plan",
+    "build": "Could not build the task graph",
+    "execute": "Execution interrupted",
+    "judge": "Review failed",
 }
 
 
@@ -49,7 +49,7 @@ def is_phase_event(event: dict) -> bool:
 
 
 def describe_event(event: dict) -> str:
-    """Render one progress event as a single Russian line.
+    """Render one progress event as a single English line.
 
     Unknown kinds, names and statuses fall back to :data:`NEUTRAL`; the only
     identifier ever shown verbatim is a dynamic step's own name. Never raises.
@@ -75,7 +75,7 @@ def _describe_phase(name: str, status: object, detail: str) -> str:
         if attempt <= 1:
             return stem
         stem = _PHASE_RETRY_STARTED.get(name, stem.rstrip("…"))
-        return f"{stem} (попытка {attempt})…"
+        return f"{stem} (attempt {attempt})…"
     if status == "finished":
         return _PHASE_FINISHED.get(name, NEUTRAL)
     if status == "failed":
@@ -86,11 +86,11 @@ def _describe_phase(name: str, status: object, detail: str) -> str:
 def _describe_node(name: str, status: object) -> str:
     """Label one dynamic step by its (already human-readable) name."""
     if status == "started":
-        return f"Выполняю шаг: {name}"
+        return f"Running step: {name}"
     if status == "finished":
-        return f"Шаг {name} завершён"
+        return f"Step {name} finished"
     if status == "failed":
-        return f"Шаг {name} не удался"
+        return f"Step {name} failed"
     return NEUTRAL
 
 

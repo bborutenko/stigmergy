@@ -1,4 +1,4 @@
-"""Progress events become the Russian lines the user actually reads."""
+"""Progress events become the English lines the user actually reads."""
 
 from __future__ import annotations
 
@@ -14,22 +14,22 @@ import pytest
 from tui.phases import NEUTRAL, describe_event, is_phase_event
 
 _STARTED = {
-    "plan": "Планирую…",
-    "build": "Выстраиваю граф задач…",
-    "execute": "Запускаю выполнение…",
-    "judge": "Проверяю результат…",
+    "plan": "Planning…",
+    "build": "Building the task graph…",
+    "execute": "Executing…",
+    "judge": "Reviewing the result…",
 }
 _FINISHED = {
-    "plan": "План готов",
-    "build": "Граф задач готов",
-    "execute": "Выполнение завершено",
-    "judge": "Проверка завершена",
+    "plan": "Plan ready",
+    "build": "Task graph ready",
+    "execute": "Execution finished",
+    "judge": "Review finished",
 }
 _FAILED = {
-    "plan": "Не удалось составить план",
-    "build": "Не удалось собрать граф задач",
-    "execute": "Выполнение прервано",
-    "judge": "Проверка не удалась",
+    "plan": "Could not produce a plan",
+    "build": "Could not build the task graph",
+    "execute": "Execution interrupted",
+    "judge": "Review failed",
 }
 
 
@@ -61,19 +61,19 @@ def test_each_phase_has_a_failed_label(name: str) -> None:
 
 def test_a_retry_names_the_attempt_and_refines_the_plan() -> None:
     assert describe_event(_phase("plan", "started", "attempt 2")) == (
-        "Уточняю план (попытка 2)…"
+        "Refining the plan (attempt 2)…"
     )
     assert describe_event(_phase("plan", "started", "attempt 3")) == (
-        "Уточняю план (попытка 3)…"
+        "Refining the plan (attempt 3)…"
     )
 
 
 @pytest.mark.parametrize(
     ("name", "expected"),
     [
-        ("build", "Выстраиваю граф задач (попытка 2)…"),
-        ("execute", "Запускаю выполнение (попытка 2)…"),
-        ("judge", "Проверяю результат (попытка 2)…"),
+        ("build", "Building the task graph (attempt 2)…"),
+        ("execute", "Executing (attempt 2)…"),
+        ("judge", "Reviewing the result (attempt 2)…"),
     ],
 )
 def test_other_phases_retry_by_appending_the_attempt(
@@ -87,7 +87,8 @@ def test_first_attempt_detail_keeps_the_plain_started_label() -> None:
 
 
 @pytest.mark.parametrize(
-    "detail", ["", "attempt", "attempt two", "attempt 2 3", "попытка 2", "attempt 0"]
+    "detail",
+    ["", "attempt", "attempt two", "attempt 2 3", "second attempt", "attempt 0"],
 )
 def test_a_detail_that_is_not_one_attempt_number_falls_back_to_the_first(
     detail: str,
@@ -95,28 +96,55 @@ def test_a_detail_that_is_not_one_attempt_number_falls_back_to_the_first(
     # Only an exact ``attempt N`` with N >= 1 changes the label; anything else
     # is treated as the first attempt rather than parsed loosely.
     label = describe_event(_phase("plan", "started", detail))
-    assert label in (_STARTED["plan"], "Уточняю план (попытка 0)…")
+    assert label in (_STARTED["plan"], "Refining the plan (attempt 0)…")
 
 
 # ----- node labels -----
 
 
 def test_a_started_step_names_itself() -> None:
-    assert describe_event(_node("Написать отчёт", "started")) == (
-        "Выполняю шаг: Написать отчёт"
+    assert describe_event(_node("Write report", "started")) == (
+        "Running step: Write report"
     )
 
 
 def test_a_finished_step_names_itself() -> None:
-    assert describe_event(_node("Написать отчёт", "finished")) == (
-        "Шаг Написать отчёт завершён"
+    assert describe_event(_node("Write report", "finished")) == (
+        "Step Write report finished"
     )
 
 
 def test_a_failed_step_names_itself() -> None:
-    assert describe_event(_node("Написать отчёт", "failed")) == (
-        "Шаг Написать отчёт не удался"
+    assert describe_event(_node("Write report", "failed")) == (
+        "Step Write report failed"
     )
+
+
+_ASCII_ELLIPSIS = "."
+
+
+def test_rendered_labels_use_the_unicode_ellipsis_not_three_ascii_dots() -> None:
+    # A label that "ends with dots" must end with U+2026 ("…"), never with the
+    # three ASCII periods a terminal cannot tell apart from typed text.
+    events = [
+        _phase(name, "started", "attempt 1") for name in _STARTED
+    ] + [
+        _phase(name, "started", "attempt 2") for name in _STARTED
+    ] + [
+        _phase(name, "finished") for name in _FINISHED
+    ] + [
+        _phase(name, "failed") for name in _FAILED
+    ] + [
+        _node("Write report", "started"),
+        _node("Write report", "finished"),
+        _node("Write report", "failed"),
+    ]
+    for event in events:
+        label = describe_event(event)
+        assert _ASCII_ELLIPSIS * 3 not in label, (event, label)
+    # And the phases that trail off still actually end in the ellipsis.
+    for name in _STARTED:
+        assert describe_event(_phase(name, "started")).endswith("…"), name
 
 
 # ----- malformed input never raises -----
