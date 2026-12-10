@@ -18,11 +18,14 @@ from typing import Any
 
 from langgraph.errors import GraphRecursionError
 
+from config.logging import get_logger
 from contracts import GraphManifest, Plan, RunReport
 from events import EventSink, emit
 
 from .compiler import RoutingError, compile_manifest, initial_state
 from .nodes import NodeFactory
+
+logger = get_logger(__name__)
 
 
 def run_graph(
@@ -42,6 +45,8 @@ def run_graph(
     whole run, and ``on_event`` receives the per-node progress events. The
     returned report is total: it is produced for success and failure alike.
     """
+    context = {"run_id": run_id, "attempt": attempt}
+    logger.info("dynamic run started", extra=context)
     try:
         compiled = compile_manifest(
             manifest,
@@ -52,8 +57,20 @@ def run_graph(
         )
         state = compiled.invoke(initial_state())
     except RoutingError as error:
+        # A routing error is an expected failure with a JSON-shaped message, not
+        # a bug: log it once as an ERROR, without a traceback.
+        logger.error(
+            "dynamic run routing error: %s", error, extra=context, exc_info=False
+        )
         return _failed(run_id, attempt, f"routing error: {error}")
     except GraphRecursionError as error:
+        logger.error(
+            "dynamic run exceeded %s steps: %s",
+            recursion_limit,
+            error,
+            extra=context,
+            exc_info=False,
+        )
         return _failed(
             run_id,
             attempt,
@@ -62,10 +79,16 @@ def run_graph(
     except Exception as error:  # noqa: BLE001 - reported, not swallowed
         # A node's agent failed. The static graph must keep control, so the
         # exception becomes the report's summary instead of escaping the phase.
+        # This is the one place its traceback is logged; ExecuteNode does not
+        # repeat it.
+        logger.exception("dynamic run node failure", extra=context)
         return _failed(run_id, attempt, f"node failure: {type(error).__name__}: {error}")
 
     trace = list(state.get("trace", []))
     outputs: dict[str, dict[str, Any]] = dict(state.get("node_outputs", {}))
+    logger.info(
+        "dynamic run completed after %s node(s)", len(trace), extra=context
+    )
     return RunReport(
         run_id=run_id,
         attempt=attempt,

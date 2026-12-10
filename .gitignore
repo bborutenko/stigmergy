@@ -1,3 +1,6 @@
+# --- stigmergy runtime output ---
+.stigmergy/
+
 # --- Secrets / environment ---
 .env
 .env.*

@@ -27,10 +27,10 @@ def test_default_deps_wires_the_production_collaborators_from_settings(
     # The graph only needs the callables, so inject inert stand-ins.
     planner_sentinel = object()
 
-    def build_builder(session: Any) -> Any:  # pragma: no cover - never called
+    def build_builder(*, session: Any) -> Any:  # pragma: no cover - never called
         raise AssertionError("builder factory must not run")
 
-    def build_judger(session: Any) -> Any:  # pragma: no cover - never called
+    def build_judger(*, session: Any) -> Any:  # pragma: no cover - never called
         raise AssertionError("judger factory must not run")
 
     fake_package = types.ModuleType("planner")
@@ -52,7 +52,7 @@ def test_default_deps_wires_the_production_collaborators_from_settings(
         _fake_agent_module("judger.agents", "build_judger_agent", build_judger),
     )
 
-    import settings
+    import config.settings as settings
 
     monkeypatch.setattr(settings.st, "BUILD_MAX_ATTEMPTS", 7)
     monkeypatch.setattr(settings.st, "GRAPH_RECURSION_LIMIT", 11)

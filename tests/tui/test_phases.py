@@ -175,6 +175,7 @@ def test_is_phase_event_recognises_a_real_phase_event() -> None:
 
 
 _FORBIDDEN_ROOTS = {"planner", "builder", "graph", "judger", "settings"}
+_FORBIDDEN_MODULES = {"config.settings"}
 
 
 def test_phases_module_imports_no_agent_graph_or_settings_module() -> None:
@@ -188,11 +189,12 @@ import tui.phases  # noqa: F401
 loaded = sorted(
     name
     for name in sys.modules
-    if name.split(".")[0] in %r
+    if name.split(".")[0] in %r or name in %r
 )
 print(json.dumps(loaded))
 """ % (
         sorted(_FORBIDDEN_ROOTS),
+        sorted(_FORBIDDEN_MODULES),
     )
 
     completed = subprocess.run(

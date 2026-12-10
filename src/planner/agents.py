@@ -9,7 +9,7 @@ from langchain.agents.middleware import TodoListMiddleware
 from langchain.agents.structured_output import ToolStrategy
 from langgraph.checkpoint.memory import MemorySaver
 
-from settings import st
+from config.settings import st
 from tools import fetch_url, run_query, search
 from workspace import workspace_backend
 from contracts import Plan

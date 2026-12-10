@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any, TypedDict
 
 import pytest
@@ -115,3 +116,105 @@ def test_graph_event_rejects_an_unknown_status(status: object) -> None:
 def test_graph_event_requires_a_name() -> None:
     with pytest.raises(ValidationError):
         GraphEvent(kind="phase", status="started")  # type: ignore[call-arg]
+
+
+# ----- the log line each event produces -----
+
+
+def test_emit_outside_a_graph_logs_the_event_once(capture_logs) -> None:
+    with capture_logs("stigmergy.events") as records:
+        # No writer: the call is still recorded in the application log.
+        events.emit(
+            GraphEvent(kind="phase", name="plan", status="started", detail="attempt 1")
+        )
+
+    (record,) = records
+    assert record.levelno == logging.INFO
+    assert record.getMessage() == "phase plan started (attempt 1)"
+
+
+def test_emit_inside_a_graph_logs_once_and_forwards_the_same_payload(
+    capture_logs,
+) -> None:
+    with capture_logs("stigmergy.events") as records:
+        emitted = _run_node(
+            lambda: events.phase("plan", "started", detail="attempt 1")
+        )
+
+    assert emitted == [
+        {"kind": "phase", "name": "plan", "status": "started", "detail": "attempt 1"}
+    ]
+    assert len(records) == 1
+    assert records[0].getMessage() == "phase plan started (attempt 1)"
+
+
+def test_phase_and_node_each_log_exactly_once(capture_logs) -> None:
+    with capture_logs("stigmergy.events") as records:
+        events.phase("build", "finished")
+        events.node("task-1", "started", detail="1")
+
+    assert [record.getMessage() for record in records] == [
+        "phase build finished",
+        "node task-1 started (1)",
+    ]
+
+
+def test_sink_send_logs_once_and_forwards_the_same_payload(capture_logs) -> None:
+    def send_via_sink() -> None:
+        send = events.sink()
+        send(events.event("node", "a", "finished", detail="1"))
+
+    with capture_logs("stigmergy.events") as records:
+        emitted = _run_node(send_via_sink)
+
+    assert emitted == [
+        {"kind": "node", "name": "a", "status": "finished", "detail": "1"}
+    ]
+    assert len(records) == 1
+    assert records[0].getMessage() == "node a finished (1)"
+
+
+def test_sink_outside_a_graph_logs_each_event_once_without_a_writer(
+    capture_logs,
+) -> None:
+    send = events.sink()
+
+    with capture_logs("stigmergy.events") as records:
+        send(events.event("phase", "plan", "started"))
+        send(events.event("phase", "plan", "finished"))
+        send(events.event("node", "a", "failed", detail="boom"))
+
+    # One record per send: the drop path logs directly instead of going through
+    # emit, so a missing writer never produces a second log line.
+    assert [record.getMessage() for record in records] == [
+        "phase plan started",
+        "phase plan finished",
+        "node a failed (boom)",
+    ]
+    assert [record.levelno for record in records] == [
+        logging.INFO,
+        logging.INFO,
+        logging.WARNING,
+    ]
+    assert records[2].exc_info is None
+    assert records[2].exc_text is None
+
+
+def test_a_failed_event_logs_one_warning_without_a_traceback(capture_logs) -> None:
+    with capture_logs("stigmergy.events") as records:
+        events.phase("judge", "failed", detail="boom")
+
+    (record,) = records
+    assert record.levelno == logging.WARNING
+    assert record.getMessage() == "phase judge failed (boom)"
+    # The traceback belongs to the handler that caught the exception, not here.
+    assert record.exc_info is None
+    assert record.exc_text is None
+
+
+def test_started_and_finished_events_log_at_info(capture_logs) -> None:
+    with capture_logs("stigmergy.events") as records:
+        events.phase("plan", "started")
+        events.phase("plan", "finished")
+
+    assert [record.levelno for record in records] == [logging.INFO, logging.INFO]

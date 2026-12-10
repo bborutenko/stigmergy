@@ -30,7 +30,7 @@ def _offline_settings(monkeypatch: pytest.MonkeyPatch):
     # module complete dummy values so that import never depends on a real .env.
     for name, value in _DUMMY_ENV.items():
         monkeypatch.setenv(name, value)
-    import settings
+    import config.settings as settings
 
     return settings
 

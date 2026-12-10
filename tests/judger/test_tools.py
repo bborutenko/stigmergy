@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 from typing import Any
 
 from contracts import Plan, TaskVerdict, Verdict
-from judger import JudgerSession, build_tools
+from judger import JudgerSession, build_tools, tools as judger_tools
 from storage import ArtifactStore
 
 
@@ -150,3 +151,33 @@ def test_check_coverage_rejects_an_inconsistent_verdict_json(
 
     assert result["ok"] is False
     assert result["error"] == "invalid_verdict"
+
+
+# ----- unexpected failures: one log line, JSON error unchanged -----
+
+
+def test_tools_log_under_the_namespaced_logger() -> None:
+    assert judger_tools.logger.name == "stigmergy.judger.tools"
+
+
+def test_an_unexpected_tool_failure_logs_once_without_its_arguments(capture_logs) -> None:
+    class _ExplodingSession:
+        def read_artifact(self, name: str) -> str:
+            raise RuntimeError("kaboom")
+
+    tools = {tool.name: tool for tool in build_tools(_ExplodingSession())}
+
+    with capture_logs("stigmergy.judger.tools") as records:
+        result = _call(tools["read_artifact"], name="SECRET-FILENAME")
+
+    assert result == {
+        "ok": False,
+        "error": "internal_error",
+        "detail": "RuntimeError: kaboom",
+    }
+    (record,) = records
+    assert record.levelno == logging.ERROR
+    assert record.getMessage() == "judger tool read_artifact failed"
+    assert record.exc_info is not None
+    # The tool's argument must never be part of the log line.
+    assert "SECRET-FILENAME" not in record.getMessage()

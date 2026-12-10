@@ -35,7 +35,7 @@ from pathlib import Path
 from typing import Any, Optional, Sequence
 from uuid import uuid4
 
-# Modules live under src/ (flat imports: settings, planner.*, tui).
+# Modules live under src/ (flat imports: config.*, planner.*, tui).
 # Make `python src/main.py` and `python -m src.main` both work from the repo root.
 _SRC = Path(__file__).resolve().parent
 if str(_SRC) not in sys.path:
@@ -46,6 +46,7 @@ from textual import work
 from langchain_core.messages import AIMessageChunk, ToolMessage
 from langgraph.types import Command
 
+from config.logging import configure_logging, get_logger
 from tui import TUIApp
 from tui.phases import describe_event, is_phase_event
 from tui.stream import StreamWriter, format_interrupt, get_field, message_text, preview
@@ -53,6 +54,8 @@ from tui.stream import StreamWriter, format_interrupt, get_field, message_text, 
 STATUS_IDLE = "ожидаю задачу"
 STATUS_RUNNING = "Работаю…"
 STATUS_AWAITING = "жду вашего ответа"
+
+logger = get_logger("main")
 
 
 class StigmergyApp(TUIApp):
@@ -115,6 +118,10 @@ class StigmergyApp(TUIApp):
     @work(thread=True, exclusive=True, group="run")
     def _run_stream(self, text: str, thread_id: str, resume: bool) -> None:
         config = {"configurable": {"thread_id": thread_id}}
+        logger.info(
+            "run started thread_id=%s resume=%s", thread_id, resume,
+            extra={"run_id": thread_id},
+        )
         writer = StreamWriter(self)
         payload: Any
         if resume:
@@ -140,11 +147,21 @@ class StigmergyApp(TUIApp):
                     elif mode == "custom":
                         self._consume_custom(data, writer)
         except Exception as exc:  # the graph must never take the app down
+            # The one place this run's exception is logged; the UI gets its
+            # short message, the log gets the traceback.
+            logger.exception(
+                "run failed thread_id=%s", thread_id,
+                extra={"run_id": thread_id},
+            )
             writer.flush()
             self.call_from_thread(self.write_error, f"{type(exc).__name__}: {exc}")
             self.call_from_thread(self._run_finished, None)
             return
 
+        logger.info(
+            "run finished thread_id=%s resume=%s", thread_id, resume,
+            extra={"run_id": thread_id},
+        )
         writer.flush()
         self.call_from_thread(self._run_finished, self._pending_question(config))
 
@@ -219,6 +236,13 @@ class StigmergyApp(TUIApp):
         try:
             state = self.agent.get_state(config)
         except Exception:
+            # Inspection failing is not a run failure: record it and report no
+            # question, without logging the question/payload itself.
+            thread_id = (config.get("configurable") or {}).get("thread_id")
+            logger.exception(
+                "interrupt inspection failed thread_id=%s", thread_id,
+                extra={"run_id": str(thread_id) if thread_id else "-"},
+            )
             return None
 
         interrupts: list[Any] = list(get_field(state, "interrupts") or ())
@@ -280,6 +304,10 @@ def main() -> None:
     # Must be set before any module reads settings: the agents' backend and the
     # artifact store take their root from WORKSPACE_ROOT when they are built.
     os.environ["WORKSPACE_ROOT"] = str(workspace)
+
+    # Only after the workspace is known valid and set: an invalid workspace
+    # exits above without creating a log, and settings read WORKSPACE_ROOT.
+    configure_logging(workspace)
     StigmergyApp(startup_lines=(f"Рабочая папка: {workspace}",)).run()
 
 

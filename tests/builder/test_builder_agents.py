@@ -59,7 +59,10 @@ def test_importing_builder_does_not_import_settings() -> None:
         f"sys.path.insert(0, {str(SRC)!r})\n"
         "import builder\n"
         "banned = ('settings', 'general')\n"
-        "loaded = [name for name in sys.modules if name.split('.')[0] in banned]\n"
+        "loaded = [\n"
+        "    name for name in sys.modules\n"
+        "    if name.split('.')[0] in banned or name == 'config.settings'\n"
+        "]\n"
         "assert not loaded, loaded\n"
         "print('ok')\n"
     )

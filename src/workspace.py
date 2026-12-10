@@ -27,7 +27,7 @@ def workspace_root() -> Path:
     Read from ``WORKSPACE_ROOT`` at call time, not at import time, so the CLI can
     set the environment variable before anything builds an agent or a store.
     """
-    from settings import st
+    from config.settings import st
 
     return Path(st.WORKSPACE_ROOT).expanduser().resolve()
 

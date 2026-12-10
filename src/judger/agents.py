@@ -27,7 +27,7 @@ from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph.state import CompiledStateGraph
 
 from contracts import Verdict
-from settings import st
+from config.settings import st
 from tools import run_query, search
 from workspace import workspace_backend
 

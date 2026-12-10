@@ -20,7 +20,7 @@ from langchain.chat_models import init_chat_model
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph.state import CompiledStateGraph
 
-from settings import st
+from config.settings import st
 from workspace import workspace_backend
 
 from .prompts import BUILDER_SYSTEM_PROMPT

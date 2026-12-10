@@ -8,8 +8,8 @@ imports (which read settings and need an API key) inside ``default_deps``.
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Protocol
 
 from langgraph.graph.state import CompiledStateGraph
 
@@ -17,6 +17,18 @@ from builder.nodes import NodeFactory
 from builder.session import BuildSession
 from judger.session import JudgerSession
 from storage import ArtifactStore
+
+
+class BuilderFactory(Protocol):
+    """Bind the Builder agent to one attempt's session."""
+
+    def __call__(self, *, session: BuildSession) -> CompiledStateGraph: ...
+
+
+class JudgerFactory(Protocol):
+    """Bind the Judger agent to one attempt's session."""
+
+    def __call__(self, *, session: JudgerSession) -> CompiledStateGraph: ...
 
 
 @dataclass(frozen=True)
@@ -31,8 +43,8 @@ class StaticDeps:
     """
 
     planner: CompiledStateGraph
-    builder: Callable[[BuildSession], CompiledStateGraph]
-    judger: Callable[[JudgerSession], CompiledStateGraph]
+    builder: BuilderFactory
+    judger: JudgerFactory
     node_factory: NodeFactory
     store: ArtifactStore
     max_attempts: int
@@ -50,7 +62,7 @@ def default_deps() -> StaticDeps:
     from builder.nodes import GeneralNodeFactory
     from judger.agents import build_judger_agent
     from planner.agents import planner
-    from settings import st
+    from config.settings import st
     from workspace import artifacts_root
 
     return StaticDeps(

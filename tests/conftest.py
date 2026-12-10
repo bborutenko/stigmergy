@@ -7,13 +7,62 @@ run the real launcher in a child interpreter.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import logging
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from typing import Any
 
 import pytest
 
 from contracts import NodeBudget, Plan, Task
 from workflow import END, Workflow
+
+
+class _CollectingHandler(logging.Handler):
+    """A handler that keeps every record, for tests that cannot use caplog.
+
+    The application logger disables propagation, so ``caplog`` (which hangs off
+    the root logger) never sees these records; the tests attach this handler to
+    the specific ``stigmergy`` logger instead.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.records: list[logging.LogRecord] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.records.append(record)
+
+
+@pytest.fixture
+def capture_logs() -> Callable[..., Any]:
+    """Capture records emitted on one named logger for the duration of a ``with``.
+
+    Usage::
+
+        with capture_logs("stigmergy.graph.static") as records:
+            ...
+
+    The handler is added to that logger only and removed afterwards; the
+    logger's original level is restored, so no state leaks between tests.
+    """
+
+    @contextmanager
+    def _capture(
+        name: str, level: int = logging.DEBUG
+    ) -> Iterator[list[logging.LogRecord]]:
+        logger = logging.getLogger(name)
+        handler = _CollectingHandler()
+        previous_level = logger.level
+        logger.addHandler(handler)
+        logger.setLevel(level)
+        try:
+            yield handler.records
+        finally:
+            logger.removeHandler(handler)
+            logger.setLevel(previous_level)
+
+    return _capture
 
 
 def _task(task_id: str) -> Task:

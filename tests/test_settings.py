@@ -2,16 +2,20 @@
 
 from __future__ import annotations
 
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
 
+SRC = Path(__file__).resolve().parents[1] / "src"
+
 
 def _settings(**overrides: object):
     # Import lazily so the test controls the environment before the module-level
     # ``st = Settings()`` runs, and so no real ``.env`` is needed.
-    from settings import Settings
+    from config.settings import Settings
 
     values: dict[str, object] = {
         "PLANNER_MODEL": "planner/model",
@@ -98,7 +102,7 @@ def test_missing_judger_model_raises(monkeypatch: pytest.MonkeyPatch) -> None:
     # Disable both the real .env file and the environment so the required field
     # has no source at all, then assert every other required field is supplied.
     monkeypatch.delenv("JUDGER_MODEL", raising=False)
-    from settings import Settings
+    from config.settings import Settings
 
     values = {
         "PLANNER_MODEL": "planner/model",
@@ -117,7 +121,7 @@ def test_workspace_root_defaults_to_the_current_directory(
 ) -> None:
     # Remove the fixture's value and the .env file so the field has no source.
     monkeypatch.delenv("WORKSPACE_ROOT", raising=False)
-    from settings import Settings
+    from config.settings import Settings
 
     settings = Settings(
         _env_file=None,
@@ -138,3 +142,89 @@ def test_workspace_root_property_is_absolute_and_resolved(tmp_path: Path) -> Non
     assert settings.workspace_root == (tmp_path / "project").resolve()
     assert settings.workspace_root == Path(settings.WORKSPACE_ROOT).resolve()
     assert settings.workspace_root.is_absolute()
+
+
+# ----- application logging settings -----
+
+
+def test_log_defaults() -> None:
+    settings = _settings()
+
+    assert settings.LOG_LEVEL == "INFO"
+    assert settings.LOG_MAX_BYTES == 5_000_000
+    assert settings.LOG_BACKUP_COUNT == 5
+
+
+def test_log_settings_can_be_overridden_from_the_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # ``_full_env`` supplies every required field; ``_env_file=None`` drops the
+    # developer's .env so only the process environment can win here.
+    monkeypatch.setenv("LOG_LEVEL", "DEBUG")
+    monkeypatch.setenv("LOG_MAX_BYTES", "1024")
+    monkeypatch.setenv("LOG_BACKUP_COUNT", "2")
+
+    from config.settings import Settings
+
+    settings = Settings(_env_file=None)
+
+    assert settings.LOG_LEVEL == "DEBUG"
+    assert settings.LOG_MAX_BYTES == 1024
+    assert settings.LOG_BACKUP_COUNT == 2
+
+
+@pytest.mark.parametrize("value", ["TRACE", "debug", "Info", ""])
+def test_log_level_rejects_an_unknown_level(value: str) -> None:
+    # The Literal is case-sensitive and exhaustive: only the five stdlib names,
+    # upper-case, are accepted. A typo is a settings error, not a silent fallback.
+    with pytest.raises(ValidationError):
+        _settings(LOG_LEVEL=value)
+
+
+@pytest.mark.parametrize("value", ["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"])
+def test_log_level_accepts_the_five_standard_levels(value: str) -> None:
+    assert _settings(LOG_LEVEL=value).LOG_LEVEL == value
+
+
+@pytest.mark.parametrize("value", [0, -1])
+def test_log_max_bytes_must_be_positive(value: int) -> None:
+    with pytest.raises(ValidationError):
+        _settings(LOG_MAX_BYTES=value)
+
+
+def test_log_max_bytes_accepts_the_smallest_positive_value() -> None:
+    assert _settings(LOG_MAX_BYTES=1).LOG_MAX_BYTES == 1
+
+
+@pytest.mark.parametrize("value", [-1, -100])
+def test_log_backup_count_must_be_non_negative(value: int) -> None:
+    with pytest.raises(ValidationError):
+        _settings(LOG_BACKUP_COUNT=value)
+
+
+def test_log_backup_count_accepts_zero_for_no_rotation() -> None:
+    assert _settings(LOG_BACKUP_COUNT=0).LOG_BACKUP_COUNT == 0
+
+
+def test_importing_config_alone_does_not_import_settings() -> None:
+    # ``config`` is the package the settings module moved into. It must stay an
+    # inert namespace: a bare interpreter with no API key and no .env can import
+    # it, and doing so must not drag in ``config.settings`` (which reads .env).
+    code = (
+        "import sys\n"
+        f"sys.path.insert(0, {str(SRC)!r})\n"
+        "import config\n"
+        "assert 'config.settings' not in sys.modules, "
+        "'config imported config.settings'\n"
+        "print('ok')\n"
+    )
+    completed = subprocess.run(
+        [sys.executable, "-I", "-c", code],
+        capture_output=True,
+        text=True,
+        env={"PATH": "/usr/bin:/bin"},
+        timeout=30,
+    )
+
+    assert completed.returncode == 0, completed.stderr
+    assert completed.stdout.strip() == "ok"

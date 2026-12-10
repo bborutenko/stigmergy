@@ -10,18 +10,18 @@ missing file, an unparsable verdict or an unexpected failure all come back as
 from __future__ import annotations
 
 import json
-import logging
 from collections.abc import Callable
 
 from langchain.tools import tool
 from langchain_core.tools import BaseTool
 from pydantic import ValidationError
 
+from config.logging import get_logger
 from contracts import Verdict
 
 from .session import JudgerSession
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 
 def build_tools(session: JudgerSession) -> list[BaseTool]:

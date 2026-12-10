@@ -59,8 +59,8 @@ src/
   builder/       # Builder agent, session, tools, check ladder, compiler
   storage/       # file-based ArtifactStore under .stigmergy/runs/
   judger/        # placeholder package (planned)
+  config/        # settings.py (pydantic-settings) and logging.py (log setup)
   tools.py       # tools shared by the planner and General agents
-  settings.py    # configuration via pydantic-settings
 tests/           # pytest suite (contracts, workflow, sandbox, builder)
 pytest.ini
 ```
@@ -69,7 +69,7 @@ pytest.ini
 
 ```bash
 uv sync
-# fill in API_KEY, API_PROVIDER, PLANNER_MODEL, GENERAL_MODEL and BUILDER_MODEL in .env
+# fill in API_KEY, API_PROVIDER, PLANNER_MODEL, GENERAL_MODEL, BUILDER_MODEL and JUDGER_MODEL in .env
 uv run python src/main.py
 ```
 
@@ -92,13 +92,57 @@ WORKSPACE_ROOT=~/projects uv run python src/main.py
 The folder must exist; the CLI exits with status 2 if it does not. The workspace is shown
 as the first line of the terminal UI, so it is always clear which folder a run touched.
 
+## Configuration and logging
+
+All settings live in [`src/config/settings.py`](./src/config/settings.py) (a
+pydantic-settings `Settings` class) and are read from the environment or `.env`. The
+required model and provider keys are described in [Getting started](#getting-started).
+Logging setup lives in [`src/config/logging.py`](./src/config/logging.py).
+
+### Log file
+
+Logs are written to a single file, **file only** — the application installs no
+console/stdout/stderr handler, so the terminal UI stays clean:
+
+```
+<workspace>/.stigmergy/logs/stigmergy.log
+```
+
+`<workspace>` is the folder resolved by `main`: `--workspace`, else `WORKSPACE_ROOT`, else
+the current directory (see [Working on another folder](#working-on-another-folder)). Logging
+is configured only after that folder is validated, so an invalid workspace exits without
+creating a log. The `.stigmergy/` directory is local runtime state and is gitignored.
+
+### Log settings
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `LOG_LEVEL` | `INFO` | Minimum level written to the file. One of `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`; any other value is a settings error. |
+| `LOG_MAX_BYTES` | `5000000` | Size in bytes at which the log file rotates. |
+| `LOG_BACKUP_COUNT` | `5` | Number of rotated backups to keep. |
+
+Rotation uses the standard library's `RotatingFileHandler`. With a positive
+`LOG_BACKUP_COUNT`, the file is rolled over when it reaches `LOG_MAX_BYTES`, a new one is
+started, and that many old files are retained (older ones are deleted). `LOG_BACKUP_COUNT=0`
+disables rollover entirely: the single file keeps growing past `LOG_MAX_BYTES` without bound.
+
+### What is logged
+
+Records cover application runs, phase and node progress, routing and retry decisions, and
+handled errors (with tracebacks). The log deliberately does **not** include secrets or API
+keys, goals, prompts or message contents, model payload bodies, or graph source.
+
+```bash
+LOG_LEVEL=DEBUG LOG_MAX_BYTES=1000000 uv run python src/main.py
+```
+
 ## Run the tests
 
 ```bash
 uv run pytest -q
 ```
 
-159 tests at the time of writing. `pytest.ini` sets `pythonpath = src` and
+`pytest.ini` sets `pythonpath = src` and
 `testpaths = tests`; the tests need no API key and no network.
 
 ## License

@@ -9,18 +9,18 @@ too early, or an unexpected failure all come back as ``{"ok": false, ...}``.
 from __future__ import annotations
 
 import json
-import logging
 from collections.abc import Callable
 from typing import get_args
 
 from langchain.tools import tool
 from langchain_core.tools import BaseTool
 
+from config.logging import get_logger
 from contracts import FailureReason, Rung
 
 from .session import BuildSession, SessionStateError
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 
 def build_tools(session: BuildSession) -> list[BaseTool]:

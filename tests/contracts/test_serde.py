@@ -82,6 +82,7 @@ def test_serde_and_contracts_import_without_a_framework() -> None:
         "banned = ('langchain', 'langgraph', 'deepagents', 'settings')\n"
         "loaded = [name for name in sys.modules if name.split('.')[0] in banned]\n"
         "assert not loaded, loaded\n"
+        "assert 'config.settings' not in sys.modules, 'settings was imported'\n"
         "import os\n"
         "assert not any(k.endswith('_API_KEY') for k in os.environ), 'API key leaked'\n"
         "print('ok')\n"

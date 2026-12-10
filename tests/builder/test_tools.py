@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from builder import BuildSession, build_tools
+from builder import BuildSession, build_tools, tools as builder_tools
 from contracts import Plan
 from storage import ArtifactStore
 
@@ -173,3 +174,33 @@ def test_full_happy_path_through_the_tools(
     assert accepted["ok"] is True
     assert accepted["graph_id"].startswith("run:attempt1:")
     assert (tmp_path / "runs" / "run" / "attempt_1" / "manifest.json").is_file()
+
+
+# ----- unexpected failures: one log line, JSON error unchanged -----
+
+
+def test_tools_log_under_the_namespaced_logger() -> None:
+    assert builder_tools.logger.name == "stigmergy.builder.tools"
+
+
+def test_an_unexpected_tool_failure_logs_once_without_its_arguments(capture_logs) -> None:
+    class _ExplodingSession:
+        def write_graph(self, source: str) -> str:
+            raise RuntimeError("kaboom")
+
+    tools = {tool.name: tool for tool in build_tools(_ExplodingSession())}
+
+    with capture_logs("stigmergy.builder.tools") as records:
+        result = _call(tools["write_graph"], source="SECRET_SOURCE_CODE")
+
+    assert result == {
+        "ok": False,
+        "error": "internal_error",
+        "detail": "RuntimeError: kaboom",
+    }
+    (record,) = records
+    assert record.levelno == logging.ERROR
+    assert record.getMessage() == "builder tool write_graph failed"
+    assert record.exc_info is not None
+    # The tool's argument must never be part of the log line.
+    assert "SECRET_SOURCE_CODE" not in record.getMessage()

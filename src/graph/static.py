@@ -36,6 +36,7 @@ from langgraph.graph import END, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
 from builder import BuildSession, run_graph
+from config.logging import get_logger
 from contracts import (
     BuildFailure,
     GraphManifest,
@@ -50,6 +51,8 @@ from judger import JudgerSession
 from .deps import StaticDeps
 
 _DETAIL_LIMIT = 200
+
+logger = get_logger(__name__)
 
 
 class StaticState(TypedDict, total=False):
@@ -105,6 +108,7 @@ class PlanNode:
 
     def __call__(self, state: StaticState) -> dict[str, Any]:
         attempt = state["attempt"]
+        run_id = run_id_of(state)
         phase("plan", "started", detail=f"attempt {attempt}")
         try:
             plan = self._plan(state)
@@ -114,10 +118,12 @@ class PlanNode:
             raise
         except Exception as error:  # noqa: BLE001 - recorded, then retried
             detail = f"{type(error).__name__}: {error}"
+            logger.exception(
+                "plan phase failed", extra={"run_id": run_id, "attempt": attempt}
+            )
             phase("plan", "failed", detail=_short(detail))
             return {"error": f"planning failed: {detail}"}
 
-        run_id = run_id_of(state)
         self.deps.store.save_plan(run_id, attempt, plan)
         phase("plan", "finished", detail=f"attempt {attempt}")
         return {"plan": plan.model_dump(mode="json"), "error": ""}
@@ -140,7 +146,7 @@ class BuildNode:
     def __call__(self, state: StaticState) -> dict[str, Any]:
         # Imported here so the module stays importable without a configured
         # settings file; only an actual build needs the build budget.
-        from settings import st
+        from config.settings import st
 
         attempt = state["attempt"]
         run_id = run_id_of(state)
@@ -156,7 +162,7 @@ class BuildNode:
             timeout_s=st.SANDBOX_TIMEOUT_S,
         )
         try:
-            agent = self.deps.builder(session)
+            agent = self.deps.builder(session=session)
             agent.invoke(
                 {"messages": [{"role": "user", "content": _build_prompt(plan)}]},
                 config={"configurable": {"thread_id": f"{run_id}:build:{attempt}"}},
@@ -166,6 +172,9 @@ class BuildNode:
         except Exception as error:  # noqa: BLE001 - recorded, then retried
             failure = _failure(session)
             detail = f"{type(error).__name__}: {error}"
+            logger.exception(
+                "build phase failed", extra={"run_id": run_id, "attempt": attempt}
+            )
             phase("build", "failed", detail=_short(detail))
             return {"error": f"building failed: {detail}; {failure.detail}"}
 
@@ -225,7 +234,7 @@ class JudgeNode:
             plan=plan, run_id=run_id, attempt=attempt, store=self.deps.store
         )
         try:
-            agent = self.deps.judger(session)
+            agent = self.deps.judger(session=session)
             result = agent.invoke(
                 {"messages": [{"role": "user", "content": _judge_prompt(attempt)}]},
                 config={"configurable": {"thread_id": f"{run_id}:judge:{attempt}"}},
@@ -235,6 +244,9 @@ class JudgeNode:
             raise
         except Exception as error:  # noqa: BLE001 - recorded, then retried
             detail = f"{type(error).__name__}: {error}"
+            logger.exception(
+                "judge phase failed", extra={"run_id": run_id, "attempt": attempt}
+            )
             phase("judge", "failed", detail=_short(detail))
             return {"error": f"judging failed: {detail}"}
 
@@ -306,6 +318,7 @@ def _route_after_node(
     would only work on artifacts it never produced.
     """
     if not state.get("error"):
+        logger.info("routing to %s", next_node, extra=_context(state))
         return next_node
     return _retry_or_end(state, max_attempts)
 
@@ -314,13 +327,32 @@ def _route_after_judge(state: StaticState, *, max_attempts: int) -> str:
     """End on a passing verdict, otherwise retry until the budget is spent."""
     verdict = state.get("verdict") or {}
     if verdict.get("passed"):
+        logger.info("routing to END", extra=_context(state))
         return END
     return _retry_or_end(state, max_attempts)
 
 
 def _retry_or_end(state: StaticState, max_attempts: int) -> str:
     """Another attempt when the budget allows one, else END with the error kept."""
-    return "retry" if state["attempt"] < max_attempts else END
+    if state["attempt"] < max_attempts:
+        logger.info("routing to retry", extra=_context(state))
+        return "retry"
+    logger.info("routing to END", extra=_context(state))
+    return END
+
+
+def _context(state: StaticState) -> dict[str, Any]:
+    """The run id and attempt a log line should carry, when known.
+
+    :func:`run_id_of` prefers a configured thread id, so a direct routing-helper
+    call inside a configured run still logs that id. A state that carries no run
+    id of its own (outside any run) falls back to ``-`` instead of raising.
+    """
+    try:
+        run_id = run_id_of(state)
+    except KeyError:
+        run_id = "-"
+    return {"run_id": run_id or "-", "attempt": state.get("attempt", "-")}
 
 
 def _failure(session: BuildSession) -> BuildFailure:

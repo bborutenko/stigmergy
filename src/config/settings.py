@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -30,6 +31,12 @@ class Settings(BaseSettings):
     # relative paths and the artifact store all hang off it. The CLI sets this
     # before any agent is built, so a value here is the fallback.
     WORKSPACE_ROOT: str = "."
+
+    # Application logging: the minimum level written to the log file, and the
+    # rotation bounds for that file. An invalid level is a settings error.
+    LOG_LEVEL: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
+    LOG_MAX_BYTES: int = Field(default=5_000_000, ge=1)
+    LOG_BACKUP_COUNT: int = Field(default=5, ge=0)
 
     @property
     def planner_model(self) -> str:
