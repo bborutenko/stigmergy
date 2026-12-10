@@ -1,0 +1,44 @@
+flowchart LR
+  subgraph g_builder_session_BuildSession["builder.session.BuildSession"]
+    n0["check()"]:::entry
+    n1["_require_source()"]
+    n2["_run()"]
+    n3["_workspace()"]
+  end
+  subgraph g_builder_session_SessionStateError["builder.session.SessionStateError"]
+    n4["SessionStateError (class)"]
+  end
+  subgraph g_storage_artifacts_ArtifactStore["storage.artifacts.ArtifactStore"]
+    n5["attempt_dir()"]
+  end
+  subgraph g_builder_checks["builder.checks"]
+    n6["run_ladder()"]
+    n7["check_source()"]
+    n8["check_authoring()"]
+    n9["check_structure()"]
+    n10["check_compile()"]
+    n11["check_dry_run()"]
+  end
+  subgraph g_builder_nodes_FakeNodeFactory["builder.nodes.FakeNodeFactory"]
+    n12["__init__()"]
+  end
+  subgraph g_builder_session["builder.session"]
+    n13["_dry_run_scripts()"]
+    n14["_forward_target()"]
+  end
+  n0 --> n1
+  n1 --> n4
+  n0 --> n2
+  n2 --> n3
+  n3 --> n5
+  n2 --> n6
+  n6 --> n7
+  n6 --> n8
+  n6 --> n9
+  n6 --> n10
+  n6 --> n11
+  n2 --> n12
+  n2 --> n4
+  n2 --> n13
+  n13 --> n14
+  classDef entry fill:#ffe08a,stroke:#b7791f,stroke-width:2px

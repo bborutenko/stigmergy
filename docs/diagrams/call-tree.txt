@@ -1,0 +1,265 @@
+==============================================================================
+main.main
+==============================================================================
+main()  [main]
+    parse_args()  [main]
+    configure_logging()  [config.logging]
+        _remove_owned_handlers()  [config.logging]
+        _file_formatter()  [config.logging]
+        _ContextDefaults  (class)  [config.logging]
+    StigmergyApp.__init__()  [main]
+
+==============================================================================
+main.StigmergyApp.handle_message
+==============================================================================
+StigmergyApp.handle_message()  [main]
+    StigmergyApp._begin_run()  [main]
+    StigmergyApp._run_stream()  [main]
+        StreamWriter.__init__()  [tui.stream]
+        initial_state()  [graph.static]
+        StigmergyApp.agent()  [main]
+            build_default_graph()  [graph.static]
+                build_static_graph()  [graph.static]
+                    ⋯ 8 below
+                default_deps()  [graph.deps]
+                    ⋯ 4 below
+        StigmergyApp._consume_message()  [main]
+            get_field()  [tui.stream]
+            StreamWriter.flush()  [tui.stream]
+                StreamWriter._emit()  [tui.stream]
+            StigmergyApp._announce_tools()  [main]
+                get_field()  [tui.stream]
+                preview()  [tui.stream]
+            message_text()  [tui.stream]
+                get_field()  [tui.stream]
+            StreamWriter.push()  [tui.stream]
+                StreamWriter._emit()  [tui.stream]
+        StigmergyApp._consume_update()  [main]
+            StreamWriter.flush()  [tui.stream]
+                StreamWriter._emit()  [tui.stream]
+            preview()  [tui.stream]
+            message_text()  [tui.stream]
+                get_field()  [tui.stream]
+        StigmergyApp._consume_custom()  [main]
+            StreamWriter.flush()  [tui.stream]
+                StreamWriter._emit()  [tui.stream]
+            ⇢ StigmergyApp._show_progress()  [main]  (passed on, called later)
+                describe_event()  [tui.phases]
+                    ⋯ 2 below
+                is_phase_event()  [tui.phases]
+        StigmergyApp._pending_question()  [main]
+            StigmergyApp.agent()  [main]
+                build_default_graph()  [graph.static]
+                    ⋯ 2 below
+            get_field()  [tui.stream]
+            format_interrupt()  [tui.stream]
+        ⇢ StigmergyApp._run_finished()  [main]  (passed on, called later)
+
+==============================================================================
+graph.static.build_static_graph
+==============================================================================
+build_static_graph()  [graph.static]
+    PlanNode.__init__()  [graph.static]
+    BuildNode.__init__()  [graph.static]
+    ExecuteNode.__init__()  [graph.static]
+    JudgeNode.__init__()  [graph.static]
+    RetryNode.__call__()  [graph.static]
+    ⇢ StaticState  (class)  [graph.static]  (passed on, called later)
+    ⇢ _route_after_node()  [graph.static]  (passed on, called later)
+        _context()  [graph.static]
+            run_id_of()  [graph.static]
+        _retry_or_end()  [graph.static]
+            _context()  [graph.static]
+                run_id_of()  [graph.static]
+    ⇢ _route_after_judge()  [graph.static]  (passed on, called later)
+        _context()  [graph.static]
+            run_id_of()  [graph.static]
+        _retry_or_end()  [graph.static]
+            _context()  [graph.static]
+                run_id_of()  [graph.static]
+
+==============================================================================
+graph.static.PlanNode.__call__
+==============================================================================
+PlanNode.__call__()  [graph.static]
+    run_id_of()  [graph.static]
+    phase()  [events]
+        emit()  [events]
+            _log_event()  [events]
+            _writer()  [events]
+            ⇢ event()  [events]  (passed on, called later)
+                GraphEvent  (class)  [events]
+        GraphEvent  (class)  [events]
+    PlanNode._plan()  [graph.static]
+        _plan_prompt()  [graph.static]
+            _feedback()  [graph.static]
+        run_id_of()  [graph.static]
+        _structured()  [graph.static]
+            as_dict()  [contracts.serde]
+    _short()  [graph.static]
+    ArtifactStore.save_plan()  [storage.artifacts]
+        ArtifactStore._write_model()  [storage.artifacts]
+            ArtifactStore.attempt_dir()  [storage.artifacts]
+                _validate_run_id()  [storage.artifacts]
+
+==============================================================================
+graph.static.BuildNode.__call__
+==============================================================================
+BuildNode.__call__()  [graph.static]
+    run_id_of()  [graph.static]
+    phase()  [events]
+        emit()  [events]
+            _log_event()  [events]
+            _writer()  [events]
+            ⇢ event()  [events]  (passed on, called later)
+                GraphEvent  (class)  [events]
+        GraphEvent  (class)  [events]
+    BuildSession.__init__()  [builder.session]
+    _build_prompt()  [graph.static]
+    _failure()  [graph.static]
+        BuildSession.fail()  [builder.session]
+            BuildSession._require_source()  [builder.session]
+                SessionStateError  (class)  [builder.session]
+            BuildSession._last_result()  [builder.session]
+            BuildSession.check()  [builder.session]
+                BuildSession._require_source()  [builder.session]
+                    ⋯ 1 below
+                BuildSession._run()  [builder.session]
+                    ⋯ 5 below
+            BuildFailure  (class)  [contracts.build]
+            _detail()  [builder.session]
+            ArtifactStore.save_failure()  [storage.artifacts]
+                ArtifactStore._write_model()  [storage.artifacts]
+                    ⋯ 1 below
+        BuildFailure  (class)  [contracts.build]
+        ArtifactStore.save_failure()  [storage.artifacts]
+            ArtifactStore._write_model()  [storage.artifacts]
+                ArtifactStore.attempt_dir()  [storage.artifacts]
+                    ⋯ 1 below
+    _short()  [graph.static]
+    ArtifactStore.load_manifest()  [storage.artifacts]
+        ArtifactStore.attempt_dir()  [storage.artifacts]
+            _validate_run_id()  [storage.artifacts]
+
+==============================================================================
+graph.static.ExecuteNode.__call__
+==============================================================================
+ExecuteNode.__call__()  [graph.static]
+    run_id_of()  [graph.static]
+    phase()  [events]
+        emit()  [events]
+            _log_event()  [events]
+            _writer()  [events]
+            ⇢ event()  [events]  (passed on, called later)
+                GraphEvent  (class)  [events]
+        GraphEvent  (class)  [events]
+    run_graph()  [builder.run]
+        compile_manifest()  [builder.compiler]
+            _back_targets()  [builder.compiler]
+                _successors()  [builder.compiler]
+            NodeStep.__init__()  [builder.compiler]
+            NodeFactory.__call__()  [builder.nodes]
+            _target_map()  [builder.compiler]
+                _endpoint()  [builder.compiler]
+            ⇢ GraphState  (class)  [builder.state]  (passed on, called later)
+            ⇢ route_pending()  [builder.compiler]  (passed on, called later)
+        initial_state()  [builder.compiler]
+        _failed()  [builder.run]
+            RunReport  (class)  [contracts.run]
+        RunReport  (class)  [contracts.run]
+        _completed_summary()  [builder.run]
+    sink()  [events]
+        _writer()  [events]
+    ArtifactStore.save_report()  [storage.artifacts]
+        ArtifactStore._write_model()  [storage.artifacts]
+            ArtifactStore.attempt_dir()  [storage.artifacts]
+                _validate_run_id()  [storage.artifacts]
+    _short()  [graph.static]
+
+==============================================================================
+graph.static.JudgeNode.__call__
+==============================================================================
+JudgeNode.__call__()  [graph.static]
+    run_id_of()  [graph.static]
+    phase()  [events]
+        emit()  [events]
+            _log_event()  [events]
+            _writer()  [events]
+            ⇢ event()  [events]  (passed on, called later)
+                GraphEvent  (class)  [events]
+        GraphEvent  (class)  [events]
+    JudgerSession.__init__()  [judger.session]
+    _judge_prompt()  [graph.static]
+    _structured()  [graph.static]
+        as_dict()  [contracts.serde]
+    _short()  [graph.static]
+    ArtifactStore.save_verdict()  [storage.artifacts]
+        ArtifactStore._write_model()  [storage.artifacts]
+            ArtifactStore.attempt_dir()  [storage.artifacts]
+                _validate_run_id()  [storage.artifacts]
+
+==============================================================================
+builder.session.BuildSession.check
+==============================================================================
+BuildSession.check()  [builder.session]
+    BuildSession._require_source()  [builder.session]
+        SessionStateError  (class)  [builder.session]
+    BuildSession._run()  [builder.session]
+        BuildSession._workspace()  [builder.session]
+            ArtifactStore.attempt_dir()  [storage.artifacts]
+                _validate_run_id()  [storage.artifacts]
+        run_ladder()  [builder.checks]
+            check_source()  [builder.checks]
+                _source_diagnostics()  [builder.checks]
+                    ⋯ 3 below
+                CheckResult  (class)  [contracts.diagnostics]
+                _elapsed_ms()  [builder.checks]
+            check_authoring()  [builder.checks]
+                run_authoring()  [sandbox.runner]
+                    ⋯ 7 below
+                CheckResult  (class)  [contracts.diagnostics]
+                _elapsed_ms()  [builder.checks]
+            check_structure()  [builder.checks]
+                validate_manifest()  [workflow.validate]
+                    ⋯ 1 below
+                CheckResult  (class)  [contracts.diagnostics]
+                _elapsed_ms()  [builder.checks]
+            check_compile()  [builder.checks]
+                compile_manifest()  [builder.compiler]
+                    ⋯ 6 below
+                CheckResult  (class)  [contracts.diagnostics]
+                _diagnostic()  [builder.checks]
+                    ⋯ 1 below
+                _elapsed_ms()  [builder.checks]
+            check_dry_run()  [builder.checks]
+                compile_manifest()  [builder.compiler]
+                    ⋯ 6 below
+                initial_state()  [builder.compiler]
+                CheckResult  (class)  [contracts.diagnostics]
+                _diagnostic()  [builder.checks]
+                    ⋯ 1 below
+                _elapsed_ms()  [builder.checks]
+        FakeNodeFactory.__init__()  [builder.nodes]
+        SessionStateError  (class)  [builder.session]
+        _dry_run_scripts()  [builder.session]
+            _forward_target()  [builder.session]
+                _reaches_end()  [builder.session]
+
+==============================================================================
+builder.run.run_graph
+==============================================================================
+run_graph()  [builder.run]
+    compile_manifest()  [builder.compiler]
+        _back_targets()  [builder.compiler]
+            _successors()  [builder.compiler]
+        NodeStep.__init__()  [builder.compiler]
+        NodeFactory.__call__()  [builder.nodes]
+        _target_map()  [builder.compiler]
+            _endpoint()  [builder.compiler]
+        ⇢ GraphState  (class)  [builder.state]  (passed on, called later)
+        ⇢ route_pending()  [builder.compiler]  (passed on, called later)
+    initial_state()  [builder.compiler]
+    _failed()  [builder.run]
+        RunReport  (class)  [contracts.run]
+    RunReport  (class)  [contracts.run]
+    _completed_summary()  [builder.run]

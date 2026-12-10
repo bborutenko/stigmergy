@@ -1,0 +1,39 @@
+flowchart LR
+  subgraph g_graph_static["graph.static"]
+    n0["build_static_graph()"]:::entry
+    n1["_route_after_node()"]
+    n2["_context()"]
+    n3["_retry_or_end()"]
+    n4["_route_after_judge()"]
+  end
+  subgraph g_graph_static_PlanNode["graph.static.PlanNode"]
+    n5["__init__()"]
+  end
+  subgraph g_graph_static_BuildNode["graph.static.BuildNode"]
+    n6["__init__()"]
+  end
+  subgraph g_graph_static_ExecuteNode["graph.static.ExecuteNode"]
+    n7["__init__()"]
+  end
+  subgraph g_graph_static_JudgeNode["graph.static.JudgeNode"]
+    n8["__init__()"]
+  end
+  subgraph g_graph_static_RetryNode["graph.static.RetryNode"]
+    n9["__call__()"]
+  end
+  subgraph g_graph_static_StaticState["graph.static.StaticState"]
+    n10["StaticState (class)"]
+  end
+  n0 --> n5
+  n0 --> n6
+  n0 --> n7
+  n0 --> n8
+  n0 --> n9
+  n0 -.->|later| n10
+  n0 -.->|later| n1
+  n1 --> n2
+  n1 --> n3
+  n0 -.->|later| n4
+  n4 --> n2
+  n4 --> n3
+  classDef entry fill:#ffe08a,stroke:#b7791f,stroke-width:2px

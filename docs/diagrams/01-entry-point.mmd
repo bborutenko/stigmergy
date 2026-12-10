@@ -1,0 +1,74 @@
+flowchart LR
+  subgraph g_main["main"]
+    n0["main()"]:::entry
+    n1["parse_args()"]
+  end
+  subgraph g_config_logging["config.logging"]
+    n2["configure_logging()"]
+    n3["_remove_owned_handlers()"]
+    n4["_file_formatter()"]
+  end
+  subgraph g_config_logging__ContextDefaults["config.logging._ContextDefaults"]
+    n5["_ContextDefaults (class)"]
+  end
+  subgraph g_main_StigmergyApp["main.StigmergyApp"]
+    n6["__init__()"]
+    n7["handle_message()"]:::entry
+    n8["_begin_run()"]
+    n9["_run_stream()"]
+    n10["agent()"]
+    n11["_consume_message()"]
+    n12["_announce_tools()"]
+    n13["_consume_update()"]
+    n14["_consume_custom()"]
+    n15["_show_progress()"]
+    n16["_pending_question()"]
+    n17["_run_finished()"]
+  end
+  subgraph g_tui_stream_StreamWriter["tui.stream.StreamWriter"]
+    n18["__init__()"]
+    n19["flush()"]
+    n20["push()"]
+  end
+  subgraph g_graph_static["graph.static"]
+    n21["initial_state()"]
+    n22["build_default_graph()"]
+  end
+  subgraph g_tui_stream["tui.stream"]
+    n23["get_field()"]
+    n24["message_text()"]
+    n25["preview()"]
+    n26["format_interrupt()"]
+  end
+  n0 --> n1
+  n0 --> n2
+  n2 --> n3
+  n2 --> n4
+  n2 --> n5
+  n0 --> n6
+  n7 --> n8
+  n7 --> n9
+  n9 --> n18
+  n9 --> n21
+  n9 --> n10
+  n10 --> n22
+  n9 --> n11
+  n11 --> n23
+  n11 --> n19
+  n11 --> n12
+  n11 --> n24
+  n11 --> n20
+  n9 --> n13
+  n13 --> n19
+  n13 --> n25
+  n13 --> n24
+  n9 --> n14
+  n14 --> n19
+  n14 -.->|later| n15
+  n9 --> n16
+  n16 --> n10
+  n16 --> n23
+  n16 --> n26
+  n9 -.->|later| n17
+  n0 -.->|"Textual event loop"| n7
+  classDef entry fill:#ffe08a,stroke:#b7791f,stroke-width:2px

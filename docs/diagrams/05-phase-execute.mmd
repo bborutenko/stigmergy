@@ -1,0 +1,75 @@
+flowchart LR
+  subgraph g_graph_static_ExecuteNode["graph.static.ExecuteNode"]
+    n0["__call__()"]:::entry
+  end
+  subgraph g_graph_static["graph.static"]
+    n1["run_id_of()"]
+    n2["_short()"]
+  end
+  subgraph g_events["events"]
+    n3["phase()"]
+    n4["emit()"]
+    n5["_log_event()"]
+    n6["_writer()"]
+    n7["event()"]
+    n8["sink()"]
+  end
+  subgraph g_events_GraphEvent["events.GraphEvent"]
+    n9["GraphEvent (class)"]
+  end
+  subgraph g_builder_run["builder.run"]
+    n10["run_graph()"]
+    n11["_failed()"]
+    n12["_completed_summary()"]
+  end
+  subgraph g_builder_compiler["builder.compiler"]
+    n13["compile_manifest()"]
+    n14["_back_targets()"]
+    n15["_target_map()"]
+    n16["route_pending()"]
+    n17["initial_state()"]
+  end
+  subgraph g_builder_compiler_NodeStep["builder.compiler.NodeStep"]
+    n18["__init__()"]
+  end
+  subgraph g_builder_nodes_NodeFactory["builder.nodes.NodeFactory"]
+    n19["__call__()"]
+  end
+  subgraph g_builder_state_GraphState["builder.state.GraphState"]
+    n20["GraphState (class)"]
+  end
+  subgraph g_contracts_run_RunReport["contracts.run.RunReport"]
+    n21["RunReport (class)"]
+  end
+  subgraph g_storage_artifacts_ArtifactStore["storage.artifacts.ArtifactStore"]
+    n22["save_report()"]
+    n23["_write_model()"]
+    n24["attempt_dir()"]
+  end
+  n0 --> n1
+  n0 --> n3
+  n3 --> n4
+  n4 --> n5
+  n4 --> n6
+  n4 -.->|later| n7
+  n3 --> n9
+  n0 --> n10
+  n10 --> n13
+  n13 --> n14
+  n13 --> n18
+  n13 --> n19
+  n13 --> n15
+  n13 -.->|later| n20
+  n13 -.->|later| n16
+  n10 --> n17
+  n10 --> n11
+  n11 --> n21
+  n10 --> n21
+  n10 --> n12
+  n0 --> n8
+  n8 --> n6
+  n0 --> n22
+  n22 --> n23
+  n23 --> n24
+  n0 --> n2
+  classDef entry fill:#ffe08a,stroke:#b7791f,stroke-width:2px

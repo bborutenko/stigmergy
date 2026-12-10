@@ -43,14 +43,23 @@ docs/
 │   ├── sandbox.md          # Authoring sandbox (dynamic node execution planned)
 │   ├── storage.md          # File artifact store now, SQLite schema planned
 │   └── tui.md              # Terminal UI (current planner TUI + planned multi-agent view)
-└── contracts/              # Stable interfaces & design decisions
-    ├── interfaces.md       # Plan / Task / GraphManifest / NodeResult / Verdict contracts
-    └── decisions.md        # ADR-style log of architectural decisions
+├── contracts/              # Stable interfaces & design decisions
+│   ├── interfaces.md       # Plan / Task / GraphManifest / NodeResult / Verdict contracts
+│   └── decisions.md        # ADR-style log of architectural decisions
+└── diagrams/               # Call graphs: entry point → called functions, by owner class
+    ├── README.md           # Which diagram answers which question
+    ├── 01-entry-point.*    # CLI start → Textual loop → a run, and everything it reaches
+    ├── 02..08-*.mmd/.svg   # Graph build, the four phases, the build session, the dynamic run
+    ├── call-tree.txt       # The same chains as greppable text
+    ├── callgraph.py        # The AST call-graph resolver behind all of it
+    └── generate.py         # Regenerates the .mmd/.svg set
 ```
 
 ## Where to start
 
 - **New to the project?** Read `ARCHITECTURE.md` first, then `CONCEPTS.md`.
+- **Want to see the flow instead of reading it?** `diagrams/README.md` — open
+  `diagrams/01-entry-point.svg` to follow execution from the command line down.
 - **Want the flow of a single run?** `ARCHITECTURE.md` §4–§6.
 - **Working on one agent?** Go straight to its file in `components/`.
 - **Wiring two agents together?** Read `contracts/interfaces.md` — the Plan, GraphManifest,

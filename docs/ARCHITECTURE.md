@@ -317,6 +317,8 @@ explicitly deferred (`roadmap.md`, `ADR-4`, `ADR-10`).
 ## 11. Where to go next
 
 - Per-agent target deep dives: `docs/components/*.md`.
+- Pictures instead of prose: `docs/diagrams/README.md` — call graphs from the entry point
+  down, each box labelled with the class that owns it.
 - Exact data contracts (Plan, Task, NodeResult, GraphManifest, diagnostics, BuildFailure): `docs/contracts/interfaces.md`.
 - Why each decision was made: `docs/contracts/decisions.md`.
 - Delivery order and deferrals: `docs/roadmap.md`.

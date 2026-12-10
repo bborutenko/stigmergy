@@ -1,0 +1,48 @@
+flowchart LR
+  subgraph g_graph_static_PlanNode["graph.static.PlanNode"]
+    n0["__call__()"]:::entry
+    n1["_plan()"]
+  end
+  subgraph g_graph_static["graph.static"]
+    n2["run_id_of()"]
+    n3["_plan_prompt()"]
+    n4["_feedback()"]
+    n5["_structured()"]
+    n6["_short()"]
+  end
+  subgraph g_events["events"]
+    n7["phase()"]
+    n8["emit()"]
+    n9["_log_event()"]
+    n10["_writer()"]
+    n11["event()"]
+  end
+  subgraph g_events_GraphEvent["events.GraphEvent"]
+    n12["GraphEvent (class)"]
+  end
+  subgraph g_contracts_serde["contracts.serde"]
+    n13["as_dict()"]
+  end
+  subgraph g_storage_artifacts_ArtifactStore["storage.artifacts.ArtifactStore"]
+    n14["save_plan()"]
+    n15["_write_model()"]
+    n16["attempt_dir()"]
+  end
+  n0 --> n2
+  n0 --> n7
+  n7 --> n8
+  n8 --> n9
+  n8 --> n10
+  n8 -.->|later| n11
+  n7 --> n12
+  n0 --> n1
+  n1 --> n3
+  n3 --> n4
+  n1 --> n2
+  n1 --> n5
+  n5 --> n13
+  n0 --> n6
+  n0 --> n14
+  n14 --> n15
+  n15 --> n16
+  classDef entry fill:#ffe08a,stroke:#b7791f,stroke-width:2px

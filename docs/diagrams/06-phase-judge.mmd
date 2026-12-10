@@ -1,0 +1,47 @@
+flowchart LR
+  subgraph g_graph_static_JudgeNode["graph.static.JudgeNode"]
+    n0["__call__()"]:::entry
+  end
+  subgraph g_graph_static["graph.static"]
+    n1["run_id_of()"]
+    n2["_judge_prompt()"]
+    n3["_structured()"]
+    n4["_short()"]
+  end
+  subgraph g_events["events"]
+    n5["phase()"]
+    n6["emit()"]
+    n7["_log_event()"]
+    n8["_writer()"]
+    n9["event()"]
+  end
+  subgraph g_events_GraphEvent["events.GraphEvent"]
+    n10["GraphEvent (class)"]
+  end
+  subgraph g_judger_session_JudgerSession["judger.session.JudgerSession"]
+    n11["__init__()"]
+  end
+  subgraph g_contracts_serde["contracts.serde"]
+    n12["as_dict()"]
+  end
+  subgraph g_storage_artifacts_ArtifactStore["storage.artifacts.ArtifactStore"]
+    n13["save_verdict()"]
+    n14["_write_model()"]
+    n15["attempt_dir()"]
+  end
+  n0 --> n1
+  n0 --> n5
+  n5 --> n6
+  n6 --> n7
+  n6 --> n8
+  n6 -.->|later| n9
+  n5 --> n10
+  n0 --> n11
+  n0 --> n2
+  n0 --> n3
+  n3 --> n12
+  n0 --> n4
+  n0 --> n13
+  n13 --> n14
+  n14 --> n15
+  classDef entry fill:#ffe08a,stroke:#b7791f,stroke-width:2px

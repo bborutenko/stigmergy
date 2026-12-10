@@ -1,0 +1,67 @@
+flowchart LR
+  subgraph g_graph_static_BuildNode["graph.static.BuildNode"]
+    n0["__call__()"]:::entry
+  end
+  subgraph g_graph_static["graph.static"]
+    n1["run_id_of()"]
+    n2["_build_prompt()"]
+    n3["_failure()"]
+    n4["_short()"]
+  end
+  subgraph g_events["events"]
+    n5["phase()"]
+    n6["emit()"]
+    n7["_log_event()"]
+    n8["_writer()"]
+    n9["event()"]
+  end
+  subgraph g_events_GraphEvent["events.GraphEvent"]
+    n10["GraphEvent (class)"]
+  end
+  subgraph g_builder_session_BuildSession["builder.session.BuildSession"]
+    n11["__init__()"]
+    n12["fail()"]
+    n13["_require_source()"]
+    n14["_last_result()"]
+    n15["check()"]
+  end
+  subgraph g_contracts_build_BuildFailure["contracts.build.BuildFailure"]
+    n16["BuildFailure (class)"]
+  end
+  subgraph g_builder_session["builder.session"]
+    n17["_detail()"]
+  end
+  subgraph g_storage_artifacts_ArtifactStore["storage.artifacts.ArtifactStore"]
+    n18["save_failure()"]
+    n19["_write_model()"]
+    n20["load_manifest()"]
+    n21["attempt_dir()"]
+  end
+  subgraph g_storage_artifacts["storage.artifacts"]
+    n22["_validate_run_id()"]
+  end
+  n0 --> n1
+  n0 --> n5
+  n5 --> n6
+  n6 --> n7
+  n6 --> n8
+  n6 -.->|later| n9
+  n5 --> n10
+  n0 --> n11
+  n0 --> n2
+  n0 --> n3
+  n3 --> n12
+  n12 --> n13
+  n12 --> n14
+  n12 --> n15
+  n12 --> n16
+  n12 --> n17
+  n12 --> n18
+  n3 --> n16
+  n3 --> n18
+  n18 --> n19
+  n0 --> n4
+  n0 --> n20
+  n20 --> n21
+  n21 --> n22
+  classDef entry fill:#ffe08a,stroke:#b7791f,stroke-width:2px

@@ -1,0 +1,42 @@
+flowchart LR
+  subgraph g_builder_run["builder.run"]
+    n0["run_graph()"]:::entry
+    n1["_failed()"]
+    n2["_completed_summary()"]
+  end
+  subgraph g_builder_compiler["builder.compiler"]
+    n3["compile_manifest()"]
+    n4["_back_targets()"]
+    n5["_successors()"]
+    n6["_target_map()"]
+    n7["_endpoint()"]
+    n8["route_pending()"]
+    n9["initial_state()"]
+  end
+  subgraph g_builder_compiler_NodeStep["builder.compiler.NodeStep"]
+    n10["__init__()"]
+  end
+  subgraph g_builder_nodes_NodeFactory["builder.nodes.NodeFactory"]
+    n11["__call__()"]
+  end
+  subgraph g_builder_state_GraphState["builder.state.GraphState"]
+    n12["GraphState (class)"]
+  end
+  subgraph g_contracts_run_RunReport["contracts.run.RunReport"]
+    n13["RunReport (class)"]
+  end
+  n0 --> n3
+  n3 --> n4
+  n4 --> n5
+  n3 --> n10
+  n3 --> n11
+  n3 --> n6
+  n6 --> n7
+  n3 -.->|later| n12
+  n3 -.->|later| n8
+  n0 --> n9
+  n0 --> n1
+  n1 --> n13
+  n0 --> n13
+  n0 --> n2
+  classDef entry fill:#ffe08a,stroke:#b7791f,stroke-width:2px
