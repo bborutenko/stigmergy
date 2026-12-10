@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -19,6 +21,16 @@ class Settings(BaseSettings):
     BUILD_MAX_ATTEMPTS: int = Field(default=3, ge=1)
     SANDBOX_TIMEOUT_S: float = Field(default=20.0, gt=0)
 
+    # How many LangGraph steps one dynamic-graph run may take before it is
+    # reported as a recursion failure. The static graph itself runs a handful of
+    # nodes per attempt, so its own bound is separate and much smaller.
+    GRAPH_RECURSION_LIMIT: int = Field(default=30, ge=1)
+
+    # The folder the run works on: the agents' file tools, the custom tools'
+    # relative paths and the artifact store all hang off it. The CLI sets this
+    # before any agent is built, so a value here is the fallback.
+    WORKSPACE_ROOT: str = "."
+
     @property
     def planner_model(self) -> str:
         return self.API_PROVIDER + ":" + self.PLANNER_MODEL
@@ -37,6 +49,11 @@ class Settings(BaseSettings):
     def judger_model(self) -> str:
         # The Judger validates the whole run against the plan
         return self.API_PROVIDER + ":" + self.JUDGER_MODEL
+
+    @property
+    def workspace_root(self) -> Path:
+        """The configured working folder as an absolute path."""
+        return Path(self.WORKSPACE_ROOT).expanduser().resolve()
 
 
 st = Settings()

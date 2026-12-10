@@ -3,12 +3,24 @@
 Run from the repository root:
 
     uv run python src/main.py
+    uv run python src/main.py --workspace /projects
+
+Without ``--workspace`` the run works on the current directory; with it, the
+agents' file tools, the custom tools' relative paths and the artifacts all move
+to that folder. The workspace is set through ``WORKSPACE_ROOT`` before any
+module reads settings.
 
 The Textual event loop stays free: the compiled graph runs in a worker thread
-and pushes every update back to the UI through ``call_from_thread``. When the
-graph pauses on ``ask_human`` (a langgraph interrupt), the question is shown in
-the chat and the next input is sent back as ``Command(resume=...)`` on the same
-thread.
+and pushes every update back to the UI through ``call_from_thread``. The graph
+is the whole static run (plan → build → execute → judge, retrying on failure),
+not the planner alone; progress arrives as semantic events and is rendered by
+``tui/phases.py``.
+
+Known limit: the planner is a nested graph invoked inside the static graph's
+``plan`` node, and LangGraph does not bubble an interrupt out of a nested
+``invoke()`` — it returns it as ``__interrupt__`` data instead. An ``ask_human``
+pause therefore does not pause this app yet; the resume path below is kept for
+when that is wired.
 
 The UI shell lives in ``tui/app.py`` and the stream rendering in
 ``tui/stream.py``; this module only wires the two to the graph.
@@ -16,9 +28,11 @@ The UI shell lives in ``tui/app.py`` and the stream rendering in
 
 from __future__ import annotations
 
+import argparse
+import os
 import sys
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Optional, Sequence
 from uuid import uuid4
 
 # Modules live under src/ (flat imports: settings, planner.*, tui).
@@ -33,25 +47,31 @@ from langchain_core.messages import AIMessageChunk, ToolMessage
 from langgraph.types import Command
 
 from tui import TUIApp
+from tui.phases import describe_event, is_phase_event
 from tui.stream import StreamWriter, format_interrupt, get_field, message_text, preview
 
-STATUS_IDLE = "idle — type a task"
-STATUS_RUNNING = "planner running..."
-STATUS_AWAITING = "awaiting your answer"
+STATUS_IDLE = "ожидаю задачу"
+STATUS_RUNNING = "Работаю…"
+STATUS_AWAITING = "жду вашего ответа"
 
 
 class StigmergyApp(TUIApp):
-    """The stigmergy TUI wired to the compiled graph, run in a worker thread.
+    """The stigmergy TUI wired to the compiled static graph, run in a worker.
 
-    Named for the system rather than the planner: today only the planner graph
-    runs here, but the builder and judger are part of the same run.
+    The graph runs every phase of a task: plan, build the task graph, execute
+    it and judge the result, retrying from the plan while the attempt budget
+    allows.
     """
 
     TITLE = "stigmergy"
-    SUB_TITLE = "planner"
+    SUB_TITLE = "запуск"
 
-    def __init__(self, agent: Any = None) -> None:
-        super().__init__(on_message=self.handle_message)
+    def __init__(
+        self, agent: Any = None, startup_lines: Sequence[str] = ()
+    ) -> None:
+        super().__init__(
+            on_message=self.handle_message, startup_lines=startup_lines
+        )
         self._agent = agent
         self.thread_id: Optional[str] = None
         self.awaiting_answer = False
@@ -61,11 +81,11 @@ class StigmergyApp(TUIApp):
 
     @property
     def agent(self) -> Any:
-        """The compiled planner graph, imported lazily (import is slow)."""
+        """The compiled static graph, imported lazily (import is slow)."""
         if self._agent is None:
-            from planner import planner_agent
+            from graph import build_default_graph
 
-            self._agent = planner_agent
+            self._agent = build_default_graph()
         return self._agent
 
     # ----- input dispatch (UI thread) -----
@@ -73,7 +93,7 @@ class StigmergyApp(TUIApp):
     async def handle_message(self, user_text: str) -> None:
         if self.awaiting_answer and self.thread_id is not None:
             self.awaiting_answer = False
-            self._begin_run(STATUS_RUNNING + " (resuming)")
+            self._begin_run("Продолжаю…")
             self._run_stream(user_text, self.thread_id, resume=True)
             return
 
@@ -84,7 +104,7 @@ class StigmergyApp(TUIApp):
     def _begin_run(self, status: str) -> None:
         self._announced_tools.clear()
         self.set_status(status)
-        self.set_input_enabled(False, placeholder="Planner is working...")
+        self.set_input_enabled(False, placeholder="Работаю…")
 
     def on_mount(self) -> None:
         # TUIApp.on_mount runs on its own (Textual dispatches the MRO handlers).
@@ -92,18 +112,24 @@ class StigmergyApp(TUIApp):
 
     # ----- graph run (worker thread) -----
 
-    @work(thread=True, exclusive=True, group="planner")
+    @work(thread=True, exclusive=True, group="run")
     def _run_stream(self, text: str, thread_id: str, resume: bool) -> None:
         config = {"configurable": {"thread_id": thread_id}}
+        writer = StreamWriter(self)
         payload: Any
         if resume:
             payload = Command(resume=text)
         else:
-            payload = {"messages": [{"role": "user", "content": text}]}
+            # Imported here: the graph package pulls in LangGraph and the
+            # builder, which the shell does not need until a task is run.
+            from graph import initial_state
 
-        writer = StreamWriter(self)
+            payload = initial_state(text)
+
         try:
-            stream = self.agent.stream(payload, config, stream_mode=["messages", "updates"])
+            stream = self.agent.stream(
+                payload, config, stream_mode=["messages", "updates", "custom"]
+            )
             for item in stream:
                 if isinstance(item, tuple) and len(item) == 2:
                     mode, data = item
@@ -111,6 +137,8 @@ class StigmergyApp(TUIApp):
                         self._consume_message(data, writer)
                     elif mode == "updates":
                         self._consume_update(data, writer)
+                    elif mode == "custom":
+                        self._consume_custom(data, writer)
         except Exception as exc:  # the graph must never take the app down
             writer.flush()
             self.call_from_thread(self.write_error, f"{type(exc).__name__}: {exc}")
@@ -163,6 +191,27 @@ class StigmergyApp(TUIApp):
                     result = preview(message_text(message), 400)
                     self.call_from_thread(self.write_system, f"← {name}: {result}")
 
+    # ----- progress events -----
+
+    def _consume_custom(self, data: Any, writer: StreamWriter) -> None:
+        """Hand one semantic progress event to the UI thread."""
+        if not isinstance(data, dict):
+            return
+        writer.flush()
+        self.call_from_thread(self._show_progress, data)
+
+    def _show_progress(self, event: dict) -> None:
+        """Render one progress event: status line always, chat line when new.
+
+        A step that has *finished* only updates the status line: one chat line
+        per running step is useful, one per completed step would bury the
+        agent's own output. Phase ends are rare and worth a line each.
+        """
+        label = describe_event(event)
+        self.set_status(label)
+        if is_phase_event(event) or event.get("status") == "started":
+            self.write_system(label)
+
     # ----- interrupts -----
 
     def _pending_question(self, config: dict) -> Optional[str]:
@@ -195,15 +244,43 @@ class StigmergyApp(TUIApp):
             self.awaiting_answer = True
             self.write_prompt(question)
             self.set_status(STATUS_AWAITING)
-            self.set_input_enabled(True, placeholder="Answer the question and press Enter...")
+            self.set_input_enabled(True, placeholder="Ответь на вопрос и нажми Enter...")
         else:
             self.awaiting_answer = False
             self.set_status(STATUS_IDLE)
             self.set_input_enabled(True)
 
 
+def parse_args(argv: list[str]) -> argparse.Namespace:
+    """Parse the command line.
+
+    One option: the folder the run works on. It defaults to ``WORKSPACE_ROOT``
+    if that is set, and otherwise to the current directory — so running with no
+    arguments keeps working from the repository root.
+    """
+    parser = argparse.ArgumentParser(
+        description="stigmergy — терминальный интерфейс мультиагентного запуска"
+    )
+    parser.add_argument(
+        "--workspace",
+        metavar="PATH",
+        default=os.environ.get("WORKSPACE_ROOT", "."),
+        help="папка, с которой работает система (по умолчанию WORKSPACE_ROOT или текущая)",
+    )
+    return parser.parse_args(argv)
+
+
 def main() -> None:
-    StigmergyApp().run()
+    args = parse_args(sys.argv[1:])
+    workspace = Path(args.workspace).expanduser().resolve()
+    if not workspace.is_dir():
+        print(f"Ошибка: рабочая папка не найдена: {args.workspace}", file=sys.stderr)
+        raise SystemExit(2)
+
+    # Must be set before any module reads settings: the agents' backend and the
+    # artifact store take their root from WORKSPACE_ROOT when they are built.
+    os.environ["WORKSPACE_ROOT"] = str(workspace)
+    StigmergyApp(startup_lines=(f"Рабочая папка: {workspace}",)).run()
 
 
 if __name__ == "__main__":

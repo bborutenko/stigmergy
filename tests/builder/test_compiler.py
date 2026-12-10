@@ -269,6 +269,50 @@ def test_dry_run_reports_routing_error(
     assert [diagnostic.code for diagnostic in result.diagnostics] == ["E_ROUTING"]
 
 
+def test_on_event_reports_started_and_finished_for_each_node(
+    build_manifest, sample_plan, make_result
+) -> None:
+    manifest = _retry_manifest(build_manifest, sample_plan)
+    factory = FakeNodeFactory(
+        {
+            "write": [make_result("review", summary="draft")],
+            "review": [make_result("END", summary="passed")],
+        }
+    )
+    progress: list[Any] = []
+
+    compiled = compile_manifest(
+        manifest, sample_plan, factory, recursion_limit=20, on_event=progress.append
+    )
+    compiled.invoke(initial_state())
+
+    assert [(event.kind, event.name, event.status, event.detail) for event in progress] == [
+        ("node", "write", "started", "1"),
+        ("node", "write", "finished", "1"),
+        ("node", "review", "started", "2"),
+        ("node", "review", "finished", "2"),
+    ]
+
+
+def test_on_event_reports_a_failed_node_before_the_routing_error_escapes(
+    build_manifest, sample_plan, make_result
+) -> None:
+    manifest = _retry_manifest(build_manifest, sample_plan)
+    factory = FakeNodeFactory({"write": [make_result("nowhere")]})
+    progress: list[Any] = []
+
+    compiled = compile_manifest(
+        manifest, sample_plan, factory, recursion_limit=20, on_event=progress.append
+    )
+    with pytest.raises(RoutingError):
+        compiled.invoke(initial_state())
+
+    assert [(event.name, event.status) for event in progress] == [
+        ("write", "started"),
+        ("write", "failed"),
+    ]
+
+
 def test_fan_in_runs_once_and_hand_off_has_both_predecessors(
     build_manifest, make_plan, make_result
 ) -> None:

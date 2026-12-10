@@ -73,6 +73,25 @@ uv sync
 uv run python src/main.py
 ```
 
+### Working on another folder
+
+By default the run works on the folder it is started from. `--workspace` moves it:
+
+```bash
+uv run python src/main.py --workspace ~/projects
+```
+
+The agents' file tools, the relative paths given to `search` / `run_query`, and the
+run artifacts (`.stigmergy/runs/`) all live under that folder. The same value can be set
+once through the environment, in which case it is the default for `--workspace`:
+
+```bash
+WORKSPACE_ROOT=~/projects uv run python src/main.py
+```
+
+The folder must exist; the CLI exits with status 2 if it does not. The workspace is shown
+as the first line of the terminal UI, so it is always clear which folder a run touched.
+
 ## Run the tests
 
 ```bash

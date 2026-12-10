@@ -29,6 +29,7 @@ from langgraph.graph.state import CompiledStateGraph
 from contracts import Verdict
 from settings import st
 from tools import run_query, search
+from workspace import workspace_backend
 
 from .prompts import JUDGER_SYSTEM_PROMPT
 from .session import JudgerSession
@@ -64,5 +65,7 @@ def build_judger_agent(*, session: JudgerSession) -> CompiledStateGraph:
         # verdict back to the model instead of accepting it.
         response_format=ToolStrategy(Verdict),
         checkpointer=memory,
+        # Without a backend the file tools work on agent state, not the real folder.
+        backend=workspace_backend(),
         middleware=[TodoListMiddleware()],
     )

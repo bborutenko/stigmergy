@@ -31,6 +31,7 @@ from contracts import (
     Task,
     as_dict,
 )
+from events import EventSink, event, emit
 from workflow import END
 
 from .nodes import NodeCallable, NodeFactory
@@ -57,11 +58,17 @@ def compile_manifest(
     factory: NodeFactory,
     *,
     recursion_limit: int,
+    on_event: EventSink = emit,
 ) -> CompiledStateGraph:
     """Compile ``manifest`` into a LangGraph bound to ``recursion_limit`` steps.
 
     LangGraph in this environment applies no default recursion limit, so the
     limit is part of the compiled graph rather than the caller's invoke config.
+
+    ``on_event`` receives each node's started/finished/failed event. It defaults
+    to the ambient stream writer; a caller that runs this graph as a nested graph
+    passes the sink captured in its own run instead, because the nested writer
+    does not reach the parent stream.
     """
     tasks = {task.id: task for task in plan.tasks}
     routes = {route.src: route for route in manifest.routes}
@@ -86,6 +93,7 @@ def compile_manifest(
                 route=route,
                 invoke=factory(node),
                 back_targets=back_targets[node.id],
+                on_event=on_event,
             ),
         )
         graph.add_conditional_edges(node.id, route_pending, _target_map(route))
@@ -115,6 +123,7 @@ class NodeStep:
         route: RouteManifest,
         invoke: NodeCallable,
         back_targets: frozenset[str],
+        on_event: EventSink = emit,
     ) -> None:
         """Bind one manifest node to the callable that executes it.
 
@@ -125,15 +134,31 @@ class NodeStep:
         ``on_exhausted`` bound the back-edge allowance. ``invoke`` is the agent
         callable built by the factory. ``back_targets`` is the subset of the
         route's targets that close a cycle, and so consume the retry allowance.
+        ``on_event`` receives this step's started/finished/failed progress event;
+        its default writes to the ambient stream, the same node emitting its own
+        events when the graph streams.
         """
         self.node = node
         self.task = task
         self.route = route
         self.invoke = invoke
         self.back_targets = back_targets
+        self.on_event = on_event
         self.allowed = list(route.targets)
 
     def __call__(self, state: GraphState) -> dict[str, Any]:
+        node_id = self.node.id
+        task_id = self.task.id
+        self.on_event(event("node", node_id, "started", detail=task_id))
+        try:
+            delta = self._step(state)
+        except Exception:
+            self.on_event(event("node", node_id, "failed", detail=task_id))
+            raise
+        self.on_event(event("node", node_id, "finished", detail=task_id))
+        return delta
+
+    def _step(self, state: GraphState) -> dict[str, Any]:
         node = self.node
         prompt = build_node_prompt(
             node, self.task, self.route, state.get("node_outputs", {})

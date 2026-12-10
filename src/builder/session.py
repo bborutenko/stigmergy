@@ -73,6 +73,8 @@ class BuildSession:
         many repair writes follow the first draft; ``timeout_s`` bounds each
         check ladder run. These attributes are read-only by convention: treat
         them as fixed for the life of the session and do not reassign them.
+        ``failure`` is the ``BuildFailure`` that ``fail()`` recorded, or ``None``
+        while the attempt has not reported one.
         """
         self.plan = plan
         self.run_id = run_id
@@ -88,6 +90,7 @@ class BuildSession:
         self._checks: dict[tuple[str, Rung], CheckResult] = {}
         self._last_by_rung: dict[Rung, CheckResult] = {}
         self._manifest: GraphManifest | None = None
+        self._failure: BuildFailure | None = None
 
     # ----- identity -----
 
@@ -114,6 +117,11 @@ class BuildSession:
             return False
         keys = {_failure_key(result) for result in failures[-3:]}
         return len(keys) == 1
+
+    @property
+    def failure(self) -> BuildFailure | None:
+        """The failure ``fail()`` recorded, or ``None`` while none was reported."""
+        return self._failure
 
     # ----- model-facing operations -----
 
@@ -322,6 +330,7 @@ class BuildSession:
             detail=_detail(last),
         )
         self.store.save_failure(self.run_id, self.attempt, failure)
+        self._failure = failure
         return failure
 
     # ----- internals -----

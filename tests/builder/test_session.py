@@ -362,6 +362,36 @@ def test_fail_before_any_source_raises(tmp_path: Path, sample_plan: Plan) -> Non
         session.fail("not_accepted")
 
 
+def test_failure_property_is_none_until_fail_records_one(
+    tmp_path: Path, sample_plan: Plan
+) -> None:
+    session = _session(tmp_path, sample_plan, run_id="run", attempt=1)
+
+    assert session.failure is None
+
+    session.write_graph(DENIED_IMPORT_SOURCE)
+    session.check(Rung.DRY_RUN)
+    recorded = session.fail("not_accepted")
+
+    assert session.failure is recorded
+    assert session.failure.reason == "not_accepted"
+
+
+def test_write_beyond_the_budget_populates_the_failure_property(
+    tmp_path: Path, sample_plan: Plan
+) -> None:
+    session = _session(tmp_path, sample_plan, max_repairs=1)
+    _receipt(session, _MINIMAL_SOURCE)
+    _receipt(session, _MINIMAL_SOURCE + "# 1\n")
+
+    assert session.failure is None
+    beyond = json.loads(session.write_graph(_MINIMAL_SOURCE + "# 2\n"))
+
+    assert beyond["ok"] is False
+    assert session.failure is not None
+    assert session.failure.reason == "repairs_exhausted"
+
+
 # ----- no-progress detection -----
 
 _SAME_FAILURE_SOURCES = [

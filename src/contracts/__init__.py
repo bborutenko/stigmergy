@@ -14,6 +14,7 @@ from .envelope import GENERAL_ENVELOPE
 from .graph import GraphManifest, NodeBudget, NodeManifest, RouteManifest
 from .plans import Plan, Task
 from .results import NodeResult
+from .run import RunReport
 from .serde import as_dict
 from .verdict import (
     Discrepancy,
@@ -39,6 +40,7 @@ __all__ = [
     "Plan",
     "RouteManifest",
     "Rung",
+    "RunReport",
     "Task",
     "TaskStatus",
     "TaskVerdict",

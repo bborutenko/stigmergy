@@ -21,6 +21,7 @@ from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph.state import CompiledStateGraph
 
 from settings import st
+from workspace import workspace_backend
 
 from .prompts import BUILDER_SYSTEM_PROMPT
 from .session import BuildSession
@@ -50,5 +51,7 @@ def build_builder_agent(*, session: BuildSession) -> CompiledStateGraph:
         system_prompt=BUILDER_SYSTEM_PROMPT,
         tools=build_tools(session),
         checkpointer=memory,
+        # Without a backend the file tools work on agent state, not the real folder.
+        backend=workspace_backend(),
         middleware=[TodoListMiddleware()],
     )

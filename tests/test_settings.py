@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 from pydantic import ValidationError
 
@@ -36,6 +38,7 @@ def _full_env(monkeypatch: pytest.MonkeyPatch) -> None:
         "JUDGER_MODEL": "judger/model",
         "API_PROVIDER": "openrouter",
         "API_KEY": "offline-test-key",
+        "WORKSPACE_ROOT": ".",
     }.items():
         monkeypatch.setenv(name, value)
 
@@ -45,6 +48,18 @@ def test_build_defaults() -> None:
     assert settings.BUILD_MAX_REPAIRS == 5
     assert settings.BUILD_MAX_ATTEMPTS == 3
     assert settings.SANDBOX_TIMEOUT_S == 20.0
+    assert settings.GRAPH_RECURSION_LIMIT == 30
+
+
+def test_graph_recursion_limit_can_be_overridden() -> None:
+    settings = _settings(GRAPH_RECURSION_LIMIT=42)
+    assert settings.GRAPH_RECURSION_LIMIT == 42
+
+
+@pytest.mark.parametrize("value", [0, -1])
+def test_graph_recursion_limit_must_be_positive(value: int) -> None:
+    with pytest.raises(ValidationError):
+        _settings(GRAPH_RECURSION_LIMIT=value)
 
 
 def test_build_defaults_can_be_overridden() -> None:
@@ -95,3 +110,31 @@ def test_missing_judger_model_raises(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(ValidationError) as excinfo:
         Settings(_env_file=None, **values)
     assert "JUDGER_MODEL" in str(excinfo.value)
+
+
+def test_workspace_root_defaults_to_the_current_directory(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Remove the fixture's value and the .env file so the field has no source.
+    monkeypatch.delenv("WORKSPACE_ROOT", raising=False)
+    from settings import Settings
+
+    settings = Settings(
+        _env_file=None,
+        PLANNER_MODEL="planner/model",
+        GENERAL_MODEL="general/model",
+        BUILDER_MODEL="builder/model",
+        JUDGER_MODEL="judger/model",
+        API_PROVIDER="testprovider",
+        API_KEY="offline-test-key",
+    )
+
+    assert settings.WORKSPACE_ROOT == "."
+
+
+def test_workspace_root_property_is_absolute_and_resolved(tmp_path: Path) -> None:
+    settings = _settings(WORKSPACE_ROOT=str(tmp_path / "project"))
+
+    assert settings.workspace_root == (tmp_path / "project").resolve()
+    assert settings.workspace_root == Path(settings.WORKSPACE_ROOT).resolve()
+    assert settings.workspace_root.is_absolute()

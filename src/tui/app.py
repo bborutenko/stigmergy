@@ -5,7 +5,7 @@ Terminal I/O only: widgets, output helpers and input dispatch. The application
 handler, and renders results through write_agent / write_error.
 """
 
-from typing import Awaitable, Callable, Optional
+from typing import Awaitable, Callable, Optional, Sequence
 
 from rich.markup import escape
 from textual.app import App, ComposeResult
@@ -15,7 +15,10 @@ from textual.widgets import Footer, Header, Input, RichLog, Static
 # User message handler: receives text, returns a coroutine.
 MessageHandler = Callable[[str], Awaitable[None]]
 
-DEFAULT_PLACEHOLDER = "Type a message and press Enter..."
+DEFAULT_PLACEHOLDER = (
+    "Привет! Опиши задачу — я составлю план, соберу граф, выполню его "
+    "и проверю результат."
+)
 
 
 class TUIApp(App):
@@ -38,10 +41,21 @@ class TUIApp(App):
     }
     """
 
-    def __init__(self, on_message: Optional[MessageHandler] = None) -> None:
+    def __init__(
+        self, on_message: Optional[MessageHandler] = None, startup_lines: Sequence[str] = ()
+    ) -> None:
+        """Build the shell.
+
+        Args:
+            on_message: The application's text handler, awaited on every submit.
+            startup_lines: Lines written into the chat when the app mounts, before
+                the hint. The application supplies what it wants the user to know
+                at startup (the CLI puts the working folder here).
+        """
         super().__init__()
         # Callback implemented by the application (agent logic lives elsewhere).
         self.on_message = on_message
+        self.startup_lines = startup_lines
 
     def compose(self) -> ComposeResult:
         """Create child widgets for the app."""
@@ -53,7 +67,9 @@ class TUIApp(App):
         yield Footer()
 
     def on_mount(self) -> None:
-        self.write_system("Type a message and press Enter.")
+        for line in self.startup_lines:
+            self.write_system(line)
+        self.write_system("Опиши задачу и нажми Enter.")
         self.query_one("#prompt", Input).focus()
 
     # ----- terminal output -----

@@ -11,6 +11,7 @@ from langgraph.checkpoint.memory import MemorySaver
 
 from settings import st
 from tools import fetch_url, run_query, search
+from workspace import workspace_backend
 from contracts import Plan
 from planner.tools import ask_human
 
@@ -44,5 +45,7 @@ planner = create_deep_agent(
     tools=[search, fetch_url, run_query, ask_human],
     response_format=ToolStrategy(Plan),
     checkpointer=memory,
+    # Without a backend the file tools work on agent state, not the real folder.
+    backend=workspace_backend(),
     middleware=[TodoListMiddleware()]
 )

@@ -13,10 +13,11 @@ from __future__ import annotations
 
 import sqlite3
 import urllib.parse
-from pathlib import Path
 
 import httpx
 from langchain.tools import tool
+
+from workspace import resolve_in_workspace
 
 # Limits keep tool results small enough to fit the model's context window.
 MAX_RESULT_CHARS = 8000
@@ -40,10 +41,10 @@ def search(query: str, directory: str = ".") -> str:
 
     Args:
         query: Keyword or phrase to look for (case-insensitive).
-        directory: Root folder to search, relative to the project root.
+        directory: Root folder to search, relative to the workspace root.
     """
     query_lower = query.lower()
-    root = Path(directory)
+    root = resolve_in_workspace(directory)
     if not root.is_dir():
         return f"ERROR: directory not found: {directory}"
 
@@ -113,10 +114,10 @@ def run_query(db_path: str, sql: str) -> str:
     need filtering or aggregation. Returns up to 100 rows as text.
 
     Args:
-        db_path: Path to a .db / .sqlite file.
+        db_path: Path to a .db / .sqlite file, relative to the workspace root.
         sql: A SELECT statement, e.g. "SELECT name, size FROM files".
     """
-    path = Path(db_path)
+    path = resolve_in_workspace(db_path)
     if not path.is_file():
         return f"ERROR: database file not found: {db_path}"
     try:

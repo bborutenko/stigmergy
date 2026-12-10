@@ -17,7 +17,7 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
-from contracts import BuildFailure, CheckResult, GraphManifest, Plan
+from contracts import BuildFailure, CheckResult, GraphManifest, Plan, RunReport, Verdict
 
 DEFAULT_ARTIFACT_ROOT = Path(".stigmergy/runs")
 
@@ -26,6 +26,8 @@ _SOURCE_FILE = "graph.py"
 _CHECKS_FILE = "checks.json"
 _MANIFEST_FILE = "manifest.json"
 _FAILURE_FILE = "build_failure.json"
+_REPORT_FILE = "report.json"
+_VERDICT_FILE = "verdict.json"
 
 
 class ArtifactStore:
@@ -76,6 +78,24 @@ class ArtifactStore:
     ) -> Path:
         """Write why the attempt stopped without an accepted graph."""
         return self._write_model(run_id, attempt, _FAILURE_FILE, failure)
+
+    def load_manifest(self, run_id: str, attempt: int) -> GraphManifest:
+        """Read the manifest an accepted attempt wrote.
+
+        Only an accepted attempt has one, so a missing file is a broken
+        invariant of the caller, not a recoverable state: it raises instead of
+        returning a default.
+        """
+        path = self.attempt_dir(run_id, attempt) / _MANIFEST_FILE
+        return GraphManifest.model_validate_json(path.read_text(encoding="utf-8"))
+
+    def save_report(self, run_id: str, attempt: int, report: RunReport) -> Path:
+        """Write what this attempt's dynamic-graph run produced."""
+        return self._write_model(run_id, attempt, _REPORT_FILE, report)
+
+    def save_verdict(self, run_id: str, attempt: int, verdict: Verdict) -> Path:
+        """Write the Judger's verdict for this attempt."""
+        return self._write_model(run_id, attempt, _VERDICT_FILE, verdict)
 
     def _write_model(
         self, run_id: str, attempt: int, name: str, model: BaseModel

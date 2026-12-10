@@ -29,6 +29,7 @@ from langgraph.graph.state import CompiledStateGraph
 from contracts import NodeResult
 from settings import st
 from tools import fetch_url, run_query, search
+from workspace import workspace_backend
 
 from . import prompts as pr
 
@@ -71,6 +72,8 @@ def build_general_agent(
         # accepted directly, which lets the caller extend NodeResult per node.
         response_format=ToolStrategy(output_schema),
         checkpointer=memory,
+        # Without a backend the file tools work on agent state, not the real folder.
+        backend=workspace_backend(),
         middleware=[TodoListMiddleware()],
     )
 

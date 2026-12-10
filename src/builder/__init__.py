@@ -7,6 +7,7 @@ Public API::
         FakeNodeFactory,
         build_tools,
         compile_manifest,
+        run_graph,
         run_ladder,
     )
 
@@ -30,6 +31,7 @@ from .checks import (
 from .compiler import RoutingError, compile_manifest, initial_state
 from .nodes import FakeNodeFactory, GeneralNodeFactory, NodeCallable, NodeFactory
 from .prompts import BUILDER_SYSTEM_PROMPT, build_node_prompt
+from .run import run_graph
 from .session import BuildSession, SessionStateError
 from .state import GraphState, merge_outputs, pair_key, sum_counts
 from .tools import build_tools
@@ -57,6 +59,7 @@ __all__ = [
     "initial_state",
     "merge_outputs",
     "pair_key",
+    "run_graph",
     "run_ladder",
     "sum_counts",
 ]

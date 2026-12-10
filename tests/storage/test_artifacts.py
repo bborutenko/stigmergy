@@ -8,7 +8,15 @@ from typing import Any
 
 import pytest
 
-from contracts import BuildFailure, CheckResult, GraphManifest, Plan, Rung
+from contracts import (
+    BuildFailure,
+    CheckResult,
+    GraphManifest,
+    Plan,
+    RunReport,
+    Rung,
+    Verdict,
+)
 from storage import DEFAULT_ARTIFACT_ROOT, ArtifactStore
 
 
@@ -109,3 +117,52 @@ def test_save_failure_round_trips_json(store: ArtifactStore) -> None:
     assert path.name == "build_failure.json"
     text = path.read_text(encoding="utf-8")
     assert BuildFailure.model_validate_json(text) == failure
+
+
+def test_save_report_round_trips_json(store: ArtifactStore) -> None:
+    report = RunReport(
+        run_id="run",
+        attempt=1,
+        outcome="completed",
+        summary="the run completed",
+        trace=["a", "b"],
+        node_outputs={"a": {"summary": "did a"}},
+    )
+
+    path = store.save_report("run", 1, report)
+
+    assert path.name == "report.json"
+    assert RunReport.model_validate_json(path.read_text(encoding="utf-8")) == report
+
+
+def test_save_verdict_round_trips_json(store: ArtifactStore) -> None:
+    verdict = Verdict(
+        passed=False,
+        summary="one task is still incomplete",
+        per_task=[],
+        discrepancies=[],
+    )
+
+    path = store.save_verdict("run", 1, verdict)
+
+    assert path.name == "verdict.json"
+    assert Verdict.model_validate_json(path.read_text(encoding="utf-8")) == verdict
+
+
+def test_load_manifest_round_trips_a_saved_manifest(
+    store: ArtifactStore, sample_plan: Plan, build_manifest
+) -> None:
+    manifest: GraphManifest = build_manifest(
+        sample_plan,
+        [{"id": "a", "task_id": "1"}, {"id": "b", "task_id": "2"}],
+        {"a": {"targets": ["b"]}, "b": {"targets": ["END"]}},
+        entry="a",
+    )
+    store.save_manifest("run", 2, manifest)
+
+    assert store.load_manifest("run", 2) == manifest
+
+
+def test_load_manifest_on_a_missing_file_raises(store: ArtifactStore) -> None:
+    with pytest.raises(FileNotFoundError):
+        store.load_manifest("never-written", 1)
