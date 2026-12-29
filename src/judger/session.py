@@ -1,14 +1,14 @@
 """One judging pass: the read-only view the Judger validates a run through.
 
-A session holds the plan a run was supposed to execute and the artifact
-directory the attempt left on disk. It is the Judger's only way to look at that
+A session holds the plan a run was supposed to execute and the artifacts the
+attempt recorded in the store. It is the Judger's only way to look at that
 attempt: it can read the plan and the artifacts, and it can check that a
 verdict covers the whole plan. It never writes, never runs a check and never
 calls a model.
 
-Every method returns a JSON string. A bad artifact name or a missing file comes
-back as ``{"ok": false, ...}`` rather than an exception, because the caller is
-an agent loop that must keep running.
+Every method returns a JSON string. A bad artifact name or a missing artifact
+comes back as ``{"ok": false, ...}`` rather than an exception, because the
+caller is an agent loop that must keep running.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ import os
 from pathlib import Path
 
 from contracts import Plan, Verdict
-from storage import ArtifactStore
+from storage import RecordNotFound, Store
 
 # Artifact contents are truncated to this many characters so a large log or
 # source file cannot flood the model's context window.
@@ -26,7 +26,7 @@ MAX_ARTIFACT_CHARS = 20_000
 
 
 class JudgerSession:
-    """The plan and the on-disk artifacts of one run attempt, read-only."""
+    """The plan and the recorded artifacts of one run attempt, read-only."""
 
     def __init__(
         self,
@@ -34,15 +34,14 @@ class JudgerSession:
         plan: Plan,
         run_id: str,
         attempt: int,
-        store: ArtifactStore,
+        store: Store,
     ) -> None:
         """Bind the session to one attempt.
 
         ``plan`` is the plan the attempt was supposed to execute; ``run_id`` and
-        ``attempt`` identify the attempt and name its artifact directory;
-        ``store`` is the artifact store that directory lives under. These
-        attributes are read-only by convention: treat them as fixed for the
-        life of the session and do not reassign them.
+        ``attempt`` identify the attempt; ``store`` holds the attempt's recorded
+        artifacts. These attributes are read-only by convention: treat them as
+        fixed for the life of the session and do not reassign them.
         """
         self.plan = plan
         self.run_id = run_id
@@ -54,36 +53,40 @@ class JudgerSession:
         return self.plan.model_dump_json(indent=2)
 
     def list_artifacts(self) -> str:
-        """Return the file names present in this attempt's artifact directory."""
-        directory = self.store.attempt_dir(self.run_id, self.attempt)
-        files = sorted(entry.name for entry in directory.iterdir() if entry.is_file())
-        return _json({"ok": True, "directory": str(directory), "files": files})
+        """Return the artifact names recorded for this attempt, sorted."""
+        files = sorted(
+            info.name
+            for info in self.store.list_artifacts(self.run_id, self.attempt)
+        )
+        return _json({"ok": True, "files": files})
 
     def read_artifact(self, name: str) -> str:
-        """Return one artifact file from this attempt, as JSON.
+        """Return one recorded artifact from this attempt, as JSON.
 
-        ``name`` is a bare file name from ``list_artifacts``. Absolute paths,
-        path separators and ``..`` are rejected, so a name can never escape the
-        attempt directory. Content longer than ``MAX_ARTIFACT_CHARS`` is
-        truncated and the result says so.
+        ``name`` is a bare artifact name from ``list_artifacts``. Absolute
+        paths, path separators and ``..`` are rejected. Content longer than
+        ``MAX_ARTIFACT_CHARS`` is truncated and the result says so.
         """
         rejection = _artifact_name_error(name)
         if rejection is not None:
             return _error("invalid_artifact_name", rejection)
 
-        directory = self.store.attempt_dir(self.run_id, self.attempt)
-        path = directory / name
-        if not path.is_file():
+        try:
+            record = self.store.read_artifact(self.run_id, self.attempt, name)
+        except RecordNotFound:
             available = sorted(
-                entry.name for entry in directory.iterdir() if entry.is_file()
+                info.name
+                for info in self.store.list_artifacts(self.run_id, self.attempt)
             )
             return _error(
                 "artifact_not_found",
-                f"{name!r} is not a file in {directory}",
+                f"{name!r} is not an artifact recorded for attempt {self.attempt}",
                 available=available,
             )
+        except ValueError as error:
+            return _error("invalid_artifact_name", str(error))
 
-        text = path.read_text(encoding="utf-8", errors="replace")
+        text = record.content.decode("utf-8", errors="replace")
         if len(text) > MAX_ARTIFACT_CHARS:
             return _json(
                 {

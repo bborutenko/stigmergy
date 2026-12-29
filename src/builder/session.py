@@ -28,12 +28,10 @@ from contracts import (
     RouteManifest,
     Rung,
 )
-from storage import ArtifactStore
+from graph.dynamic import FakeNodeFactory, run_ladder
+from storage import Store
 from workflow import END
 from workflow.errors import ErrorCode
-
-from .checks import run_ladder
-from .nodes import FakeNodeFactory
 
 # The compile preview only needs a limit so the ladder has a value; nothing is
 # invoked. The real dry run uses the manifest's own run budget instead.
@@ -61,25 +59,29 @@ class BuildSession:
         plan: Plan,
         run_id: str,
         attempt: int,
-        store: ArtifactStore,
+        store: Store,
+        workspace: Path,
         max_repairs: int,
         timeout_s: float,
     ) -> None:
         """Capture the identity and budget of one attempt.
 
         ``plan`` is the plan the model is building for; ``run_id`` and
-        ``attempt`` identify the attempt and name its artifact directory;
-        ``store`` is the artifact store writes go to; ``max_repairs`` caps how
-        many repair writes follow the first draft; ``timeout_s`` bounds each
-        check ladder run. These attributes are read-only by convention: treat
-        them as fixed for the life of the session and do not reassign them.
-        ``failure`` is the ``BuildFailure`` that ``fail()`` recorded, or ``None``
-        while the attempt has not reported one.
+        ``attempt`` identify the attempt; ``store`` is where plans, sources,
+        checks, manifests and failures are recorded; ``workspace`` is the
+        ephemeral scratch directory the check ladder runs against;
+        ``max_repairs`` caps how many repair writes follow the first draft;
+        ``timeout_s`` bounds each check ladder run. These attributes are
+        read-only by convention: treat them as fixed for the life of the
+        session and do not reassign them. ``failure`` is the ``BuildFailure``
+        that ``fail()`` recorded, or ``None`` while the attempt has not
+        reported one.
         """
         self.plan = plan
         self.run_id = run_id
         self.attempt = attempt
         self.store = store
+        self.workspace = workspace
         self.max_repairs = max_repairs
         self.timeout_s = timeout_s
 
@@ -291,7 +293,6 @@ class BuildSession:
 
         manifest = dry_run.manifest
         manifest_sha256 = _sha256(manifest.model_dump_json())
-        directory = self.store.attempt_dir(self.run_id, self.attempt)
         self.store.save_source(self.run_id, self.attempt, draft.source)
         self.store.save_manifest(self.run_id, self.attempt, manifest)
         self.store.save_checks(
@@ -307,7 +308,6 @@ class BuildSession:
                     f"{manifest_sha256[:12]}"
                 ),
                 "manifest_sha256": manifest_sha256,
-                "path": str(directory),
             }
         )
 
@@ -330,6 +330,9 @@ class BuildSession:
             detail=_detail(last),
         )
         self.store.save_failure(self.run_id, self.attempt, failure)
+        self.store.save_checks(
+            self.run_id, self.attempt, [result for _, result in self._results]
+        )
         self._failure = failure
         return failure
 
@@ -392,7 +395,7 @@ class BuildSession:
         )
 
     def _workspace(self) -> Path:
-        return self.store.attempt_dir(self.run_id, self.attempt) / "workspace"
+        return self.workspace
 
 
 def _dry_run_scripts(manifest: GraphManifest) -> dict[str, list[dict[str, object]]]:

@@ -2,25 +2,26 @@
 
 > Path: **`src/judger/`** · static-graph node `judger`
 
-**Status:** **partially implemented.** `src/judger/` now has the `Verdict` schema
+**Status:** **implemented.** `src/judger/` has the `Verdict` schema
 (`src/contracts/verdict.py`), a read-only `JudgerSession`, its four tools, the prompt
-policy and the agent factory. The static-graph wiring (`judger → planner_builder`) and
-reading a `RunReport` are **(planned)** — there is no dynamic-graph execution yet, so the
-judger today inspects the plan and the attempt artifacts on disk.
+policy and the agent factory. The static graph runs it after the execute phase and
+persists its `Verdict` to SQLite. It reads the `RunReport` and the plan and attempts'
+artifacts from SQLite; no artifact directory is involved.
 
 ---
 
 ## What it does
 
 The Judger is the **authority** on whether a run passed. It does not trust the Builder's
-or a General agent's summary. It re-derives success from two sources:
+or a General agent's summary. It re-derives success from:
 
 1. the **plan** the run was given, task by task;
-2. the **artifacts** the attempt left on disk, checked against the **real project files**.
+2. the **`RunReport`** produced by the execute phase;
+3. the **artifacts** recorded in SQLite for the attempt, checked against the **real
+   project files**.
 
 It then checks, task by task, whether the run actually met what the Planner asked for —
-and emits a `Verdict` with the evidence for each task. Once dynamic-graph execution
-exists, the `RunReport` becomes a third source; it is not available today.
+and emits a `Verdict` with the evidence for each task.
 
 Because the Judger reads the plan itself, it validates against exactly what was planned,
 even if the Builder or a General agent summarised it differently. That is why the tasks
@@ -32,7 +33,7 @@ are persisted before execution.
 
 ```text
 read the plan the attempt was built from     # JudgerSession.plan, the persisted Plan
-list and read the attempt's artifacts        # .stigmergy/runs/<run_id>/attempt_N/
+list and read the attempt's artifacts        # SQLite artifacts table, keyed (run_id, attempt)
 for each task:
     read its description and relevant_files
     inspect the ACTUAL project files and the artifacts
@@ -45,8 +46,8 @@ The Judger validates against the `Plan` the run was given, not a summary the Bui
 a General agent wrote. Evidence for a task is what the Judger observed in the real files;
 a claim inside an artifact is not evidence until it has been checked.
 
-The `RunReport` that the dynamic graph will produce is not available yet. When
-`run_graph` exists, the report becomes a second input alongside the attempt artifacts.
+The `RunReport` is produced by `run_graph` in the execute phase, persisted to
+`run_reports`, and read alongside the persisted plan and attempt artifacts.
 
 ---
 
@@ -80,25 +81,27 @@ the model corrects it:
 - `per_task` ids are unique;
 - `passed` may be true only when every task is `done` and `discrepancies` is empty.
 
-- **`passed = true`** → the static graph ends and the dynamic graph's result is the final
-  result of the run.
-- **`passed = false`** → the `Verdict` is routed back to `planner_builder` as input to
-  the Planner, and the cycle repeats.
+- **`passed = true`** → the static graph finalizes the run as `completed`, with the
+  `RunReport` and verdict as the result.
+- **`passed = false`** → the `Verdict` is kept as feedback and the static graph retries
+  from its start phase while attempts remain; otherwise it finalizes the run as `failed`.
 
 ---
 
 ## Loop-back
 
-The failing edge is `judger → planner_builder`. On that edge:
+A failing verdict routes from `judge` to the retry decision; while
+`attempt < BUILD_MAX_ATTEMPTS`, the retry node increments the attempt and returns to the
+graph's start phase (`plan` for `run`, `build` for `run_from_plan`). On that path:
 
-- the Planner receives the `Verdict` alongside the original goal, and must **revise the
-  plan** to address each discrepancy;
-- the Builder re-compiles and re-runs the revised plan;
-- the Judger re-validates.
+- for a plan-start run, the Planner receives the `Verdict` alongside the original goal
+  and **revises the plan** to address each discrepancy;
+- the Builder re-compiles the revised plan;
+- the execute phase re-runs the graph and the Judger re-validates.
 
-The loop repeats until the verdict passes or a **terminal** failure occurs (a budget
-breach or a non-recoverable error — see `ARCHITECTURE.md` §9). There is no fixed retry
-count on the Judger loop in v1; the budget guard is the runaway protection.
+The loop ends when the verdict passes or the attempt cap is reached; the run is then
+finalized as `completed` only if the verdict passed, otherwise `failed`. Budget
+enforcement is still **(planned)**.
 
 ---
 
@@ -118,13 +121,24 @@ strings:
 | Tool | Source | Purpose |
 |---|---|---|
 | `read_plan` | `JudgerSession.plan` | the plan the attempt was built from |
-| `list_artifacts` | `.stigmergy/runs/<run_id>/attempt_N/` | file names present in the attempt directory |
-| `read_artifact(name)` | same directory | one artifact's content; bare names only, 20000-char truncation |
+| `list_artifacts` | SQLite `artifacts` for `(run_id, attempt)` | `{"ok": true, "files": [...]}` — artifact names, sorted |
+| `read_artifact(name)` | SQLite `artifacts` for `(run_id, attempt)` | `{"ok", "name", "content", "truncated", "total_chars"}`; bare names only, 20000-char truncation |
 | `check_coverage(verdict_json)` | `JudgerSession.coverage_errors` | every plan task judged exactly once, no unknown ids |
 
 The agent also gets `search` and `run_query` from `src/tools.py`, and the deepagents
 filesystem tools for reading the real project. `fetch_url` and `ask_human` are not part
 of the Judger's tool set.
+
+The Judger is the **only** agent that can query the project store. Its `run_query` tool
+is `judger_run_query` (`src/tools.py`), exposed to the model under the same name
+`run_query`; it opens `.stigmergy/stigmergy.db` (`DB_PATH` override) read-only. The
+Planner and General agents get the shared `run_query`, which refuses that path and only
+reads application/workspace SQLite files.
+
+The canonical schema/path guide, `DATABASE_GUIDE` (`src/storage/description.py`), is
+appended to the Judger system prompt only; update it whenever the schema changes. The
+harness persists the Judger's `Verdict` to SQLite; the agent does not write to the
+store.
 
 Read-only is enforced by `JUDGER_SYSTEM_PROMPT`, not by removing `write_file` /
 `edit_file`: the deepagents harness profile is registered per provider and merged
@@ -142,13 +156,14 @@ globally, so excluding them here would remove them from every other agent too.
   reading, coverage check).
 - `src/judger/tools.py`, `src/judger/prompts.py`, `src/judger/agents.py` — the four tools,
   the evidence/coverage policy, and `build_judger_agent` with `ToolStrategy(Verdict)`.
-- `JUDGER_MODEL` and `st.judger_model` in `src/settings.py`.
+- `JUDGER_MODEL` and `st.judger_model` in `src/config/settings.py`.
+- Static-graph `judge` node, `RunReport` input and `Verdict` persistence in the SQLite
+  `verdicts` table (and mirrored as `verdict.json`).
 
 **Planned**
 
-- The `judger → planner_builder` failing edge in the static graph.
-- `RunReport` as a second input once `run_graph` exists.
-- Persisting the `Verdict` (SQLite / `verdicts` table).
+- Budget enforcement during execution (the Judger loop is capped by
+  `BUILD_MAX_ATTEMPTS`).
 
 ---
 

@@ -144,6 +144,46 @@ def test_workspace_root_property_is_absolute_and_resolved(tmp_path: Path) -> Non
     assert settings.workspace_root.is_absolute()
 
 
+def test_db_path_defaults_to_the_hidden_database(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Remove any environment value and the .env file so the field's default wins.
+    monkeypatch.delenv("DB_PATH", raising=False)
+    from config.settings import Settings
+
+    settings = Settings(
+        _env_file=None,
+        PLANNER_MODEL="planner/model",
+        GENERAL_MODEL="general/model",
+        BUILDER_MODEL="builder/model",
+        JUDGER_MODEL="judger/model",
+        API_PROVIDER="testprovider",
+        API_KEY="offline-test-key",
+    )
+
+    assert settings.DB_PATH == ".stigmergy/stigmergy.db"
+
+
+def test_db_path_can_be_overridden() -> None:
+    settings = _settings(DB_PATH="/tmp/custom.db")
+    assert settings.DB_PATH == "/tmp/custom.db"
+
+
+def test_env_file_is_the_repo_root_env_not_the_process_cwd(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from config.settings import Settings
+
+    repo_root = Path(__file__).resolve().parents[1]
+    env_file = Path(Settings.model_config["env_file"])
+
+    assert env_file.is_absolute()
+    assert env_file == repo_root / ".env"
+
+    # Moving the process cwd into some other workspace must not change which
+    # .env the settings model reads.
+    monkeypatch.chdir(tmp_path)
+    assert Path(Settings.model_config["env_file"]) == repo_root / ".env"
+
+
 # ----- application logging settings -----
 
 

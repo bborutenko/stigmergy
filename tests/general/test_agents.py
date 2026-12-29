@@ -54,6 +54,14 @@ def test_default_instructions_are_not_the_base_policy(general_agents) -> None:
     assert prompts.SYSTEM_PROMPT not in prompts.DEFAULT_INSTRUCTIONS
 
 
+def test_general_prompt_does_not_include_the_database_guide(general_agents) -> None:
+    from storage.description import DATABASE_GUIDE
+
+    prompts = general_agents.pr
+    assert prompts.SYSTEM_PROMPT.count(DATABASE_GUIDE) == 0
+    assert DATABASE_GUIDE not in prompts.SYSTEM_PROMPT
+
+
 def test_module_level_general_is_built(general_agents) -> None:
     assert isinstance(general_agents.general, CompiledStateGraph)
 

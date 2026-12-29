@@ -8,7 +8,7 @@ import pytest
 from deepagents.backends.local_shell import LocalShellBackend
 
 from workspace import (
-    artifacts_root,
+    db_path,
     resolve_in_workspace,
     workspace_backend,
     workspace_root,
@@ -111,10 +111,51 @@ def test_workspace_backend_reads_and_lists_a_real_file(
     assert [entry["path"] for entry in listing.entries] == ["/note.txt"]
 
 
-def test_artifacts_root_sits_hidden_inside_the_workspace(
+def _set_db(
+    monkeypatch: pytest.MonkeyPatch, settings, value: str | Path
+) -> None:
+    monkeypatch.setattr(settings.st, "DB_PATH", str(value))
+
+
+def test_db_path_resolves_a_relative_path_under_the_workspace(
+    monkeypatch: pytest.MonkeyPatch, _offline_settings, tmp_path: Path
+) -> None:
+    workspace = tmp_path / "project"
+    resolved = _set_root(monkeypatch, _offline_settings, workspace)
+    _set_db(monkeypatch, _offline_settings, ".stigmergy/stigmergy.db")
+
+    assert db_path() == resolved / ".stigmergy" / "stigmergy.db"
+
+
+def test_db_path_defaults_to_the_hidden_database_inside_the_workspace(
     monkeypatch: pytest.MonkeyPatch, _offline_settings, tmp_path: Path
 ) -> None:
     workspace = tmp_path / "project"
     resolved = _set_root(monkeypatch, _offline_settings, workspace)
 
-    assert artifacts_root() == resolved / ".stigmergy" / "runs"
+    # The default DB_PATH setting is relative, so it sits hidden in the workspace.
+    assert db_path() == resolved / ".stigmergy" / "stigmergy.db"
+
+
+def test_db_path_returns_an_absolute_path_as_it_is(
+    monkeypatch: pytest.MonkeyPatch, _offline_settings, tmp_path: Path
+) -> None:
+    workspace = tmp_path / "project"
+    _set_root(monkeypatch, _offline_settings, workspace)
+    outside = tmp_path / "elsewhere" / "data.db"
+    _set_db(monkeypatch, _offline_settings, outside)
+
+    # An absolute path names a place on purpose; the workspace does not annex it.
+    assert db_path() == outside
+
+
+def test_db_path_expands_a_tilde_to_the_home_directory(
+    monkeypatch: pytest.MonkeyPatch, _offline_settings, tmp_path: Path
+) -> None:
+    _set_root(monkeypatch, _offline_settings, tmp_path / "project")
+    _set_db(monkeypatch, _offline_settings, "~/stigmergy-test/db.sqlite")
+
+    resolved = db_path()
+
+    assert resolved == Path("~/stigmergy-test/db.sqlite").expanduser()
+    assert resolved.is_absolute()

@@ -7,6 +7,8 @@ what counts as evidence and what the Judger may not do.
 
 from __future__ import annotations
 
+from storage.description import DATABASE_GUIDE
+
 JUDGER_SYSTEM_PROMPT = """\
 You are the Judger of a hybrid multi-agent system. You decide, independently,
 how well one run executed one plan. You are the authority on whether the run
@@ -17,8 +19,8 @@ continue the work you are reviewing. Your output is the structured verdict, not
 a written report.
 
 WHAT YOU ARE GIVEN
-You have the plan the run was supposed to execute and the artifact directory
-that attempt left on disk. Use `read_plan` to get every task with its id,
+You have the plan the run was supposed to execute and the artifacts that attempt
+recorded in the SQLite store. Use `read_plan` to get every task with its id,
 description, relevant files and tools, and the execution sequence. Use
 `list_artifacts` and `read_artifact` to see what the run recorded: its source,
 its check results, its manifest, its failure record.
@@ -84,4 +86,4 @@ YOUR TOOLS
 When your verdict covers the whole plan and every `done` carries evidence, set
 `passed` consistently with the content and return the verdict object as your
 final answer.
-"""
+""" + "\n\n" + DATABASE_GUIDE

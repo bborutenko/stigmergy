@@ -105,20 +105,23 @@ require an API key.
 
 ## Persisted artifacts
 
-`src/storage/artifacts.py` writes one directory per attempt:
+`BuildSession` writes through the `Store` interface to `SQLiteStore`
+(`src/storage/sqlite.py`). Everything is keyed by `(run_id, attempt)`:
 
-```text
-.stigmergy/runs/<run_id>/attempt_<n>/
-  plan.json
-  graph.py
-  checks.json
-  manifest.json
-  build_failure.json   # only on failure
-  workspace/           # the sandbox working directory
-```
+- the plan and its tasks (`plans`, `tasks` rows);
+- the authored source (`graph_sources` row);
+- every check result (`check_results` rows);
+- the accepted manifest (`graph_manifests` row);
+- a failed attempt (`build_failures` row).
 
-This is a file-based stand-in for the planned SQLite store. There is no `graph_specs`
-table and no `GraphSpec`.
+Each record also mirrors a canonical artifact into the `artifacts` table: `plan.json`,
+`graph.py`, `checks.json`, `manifest.json` and, on failure, `build_failure.json`. Those
+canonical names are reserved and rejected by `save_artifact`.
+
+The `workspace` argument is an ephemeral scratch directory created by `BuildNode` with
+`tempfile.TemporaryDirectory` for one build attempt and removed when the attempt ends. It
+is not persisted. There is no `graph_specs` table and no `GraphSpec`; see
+[`storage.md`](./storage.md) for the full schema and lifecycle.
 
 ---
 
@@ -150,7 +153,6 @@ From `src/settings.py`:
 - Budget **enforcement** (only declaration and validation exist).
 - The static graph that would consume `BUILD_MAX_ATTEMPTS`.
 - The Judger's loop-back and the `Verdict` contract.
-- SQLite persistence.
 - Per-node skills enforced below the shared General envelope.
 - TUI views for plans and builds.
 

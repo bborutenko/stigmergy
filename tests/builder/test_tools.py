@@ -11,7 +11,7 @@ import pytest
 
 from builder import BuildSession, build_tools, tools as builder_tools
 from contracts import Plan
-from storage import ArtifactStore
+from storage import SQLiteStore
 
 VALID_SOURCE = """\
 from contracts import NodeBudget, Plan
@@ -42,11 +42,15 @@ EXPECTED_TOOLS = {
 
 
 def _session(tmp_path: Path, plan: Plan, *, max_repairs: int = 5) -> BuildSession:
+    store = SQLiteStore(":memory:")
+    store.start_run("run", "goal")
+    store.start_attempt("run", 1)
     return BuildSession(
         plan=plan,
         run_id="run",
         attempt=1,
-        store=ArtifactStore(tmp_path / "runs"),
+        store=store,
+        workspace=tmp_path,
         max_repairs=max_repairs,
         timeout_s=30.0,
     )
@@ -153,7 +157,8 @@ def test_check_graph_before_write_graph_reports_invalid_state(
 def test_full_happy_path_through_the_tools(
     tmp_path: Path, sample_plan: Plan
 ) -> None:
-    tools = _tools(_session(tmp_path, sample_plan))
+    session = _session(tmp_path, sample_plan)
+    tools = _tools(session)
 
     plan = _call(tools["read_plan"])
     assert plan["sequence"] == ["1", "2"]
@@ -173,7 +178,9 @@ def test_full_happy_path_through_the_tools(
     accepted = _call(tools["accept_graph"])
     assert accepted["ok"] is True
     assert accepted["graph_id"].startswith("run:attempt1:")
-    assert (tmp_path / "runs" / "run" / "attempt_1" / "manifest.json").is_file()
+    assert "manifest.json" in {
+        info.name for info in session.store.list_artifacts("run", 1)
+    }
 
 
 # ----- unexpected failures: one log line, JSON error unchanged -----

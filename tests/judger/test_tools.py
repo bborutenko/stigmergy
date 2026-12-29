@@ -9,15 +9,18 @@ from typing import Any
 
 from contracts import Plan, TaskVerdict, Verdict
 from judger import JudgerSession, build_tools, tools as judger_tools
-from storage import ArtifactStore
+from storage import SQLiteStore
 
 
 def _session(tmp_path: Path, plan: Plan) -> JudgerSession:
+    store = SQLiteStore(":memory:")
+    store.start_run("run", "goal")
+    store.start_attempt("run", 1)
     return JudgerSession(
         plan=plan,
         run_id="run",
         attempt=1,
-        store=ArtifactStore(tmp_path / "runs"),
+        store=store,
     )
 
 

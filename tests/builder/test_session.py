@@ -11,7 +11,7 @@ import pytest
 import builder.session as session_module
 from builder import BuildSession, SessionStateError
 from contracts import Plan, Rung
-from storage import ArtifactStore
+from storage import SQLiteStore
 from workflow.errors import ErrorCode
 
 VALID_SOURCE = """\
@@ -49,6 +49,13 @@ def build_workflow(plan)
 _MINIMAL_SOURCE = "def build_workflow(plan):\n    return plan\n"
 
 
+def _store(run_id: str = "run", attempt: int = 1) -> SQLiteStore:
+    store = SQLiteStore(":memory:")
+    store.start_run(run_id, "test goal")
+    store.start_attempt(run_id, attempt)
+    return store
+
+
 def _session(
     tmp_path: Path,
     plan: Plan,
@@ -61,7 +68,8 @@ def _session(
         plan=plan,
         run_id=run_id,
         attempt=attempt,
-        store=ArtifactStore(tmp_path / "runs"),
+        store=_store(run_id, attempt),
+        workspace=tmp_path,
         max_repairs=max_repairs,
         timeout_s=30.0,
     )
@@ -77,13 +85,14 @@ def _receipt(session: BuildSession, source: str) -> dict[str, Any]:
 def test_constructor_arguments_are_readable_plain_attributes(
     tmp_path: Path, sample_plan: Plan
 ) -> None:
-    store = ArtifactStore(tmp_path / "runs")
+    store = _store("run-7", 3)
 
     session = BuildSession(
         plan=sample_plan,
         run_id="run-7",
         attempt=3,
         store=store,
+        workspace=tmp_path,
         max_repairs=4,
         timeout_s=12.5,
     )
@@ -92,6 +101,7 @@ def test_constructor_arguments_are_readable_plain_attributes(
     assert session.run_id == "run-7"
     assert session.attempt == 3
     assert session.store is store
+    assert session.workspace == tmp_path
     assert session.max_repairs == 4
     assert session.timeout_s == 12.5
     # The refactor made the configuration plain attributes, not computed
@@ -136,13 +146,13 @@ def test_write_beyond_the_budget_reports_exhausted_and_persists_failure(
     assert beyond["ok"] is False
     assert beyond["error"] == "repairs_exhausted"
     assert beyond["failure"]["reason"] == "repairs_exhausted"
-    failure_path = (
-        tmp_path / "runs" / "run" / "attempt_1" / "build_failure.json"
-    )
-    assert failure_path.is_file()
-    assert json.loads(failure_path.read_text(encoding="utf-8"))["reason"] == (
-        "repairs_exhausted"
-    )
+    saved = session.store.load_failure("run", 1)
+    assert saved is not None
+    assert saved.reason == "repairs_exhausted"
+    assert session.store.read_artifact("run", 1, "build_failure.json").content
+    assert json.loads(
+        session.store.read_artifact("run", 1, "build_failure.json").content
+    )["reason"] == "repairs_exhausted"
 
 
 # ----- acceptance -----
@@ -160,8 +170,11 @@ def test_write_after_accept_is_refused_and_leaves_graph_unchanged(
 
     assert refused["ok"] is False
     assert refused["error"] == "already_accepted"
-    graph_path = tmp_path / "runs" / "run" / "attempt_1" / "graph.py"
-    assert graph_path.read_text(encoding="utf-8") == VALID_SOURCE
+    assert session.store.load_source("run", 1) == VALID_SOURCE
+    assert (
+        session.store.read_artifact("run", 1, "graph.py").content.decode("utf-8")
+        == VALID_SOURCE
+    )
 
 
 def test_accept_without_a_passing_dry_run_is_refused(
@@ -195,10 +208,13 @@ def test_accept_writes_all_artifacts_and_builds_graph_id(
     assert all(c in "0123456789abcdef" for c in sha_part)
     assert result["manifest_sha256"].startswith(sha_part)
 
-    directory = tmp_path / "runs" / "run" / "attempt_1"
+    names = [info.name for info in session.store.list_artifacts("run", 1)]
     for name in ("plan.json", "graph.py", "checks.json", "manifest.json"):
-        assert (directory / name).is_file(), name
-    assert (directory / "graph.py").read_text(encoding="utf-8") == VALID_SOURCE
+        assert name in names, name
+    assert (
+        session.store.read_artifact("run", 1, "graph.py").content.decode("utf-8")
+        == VALID_SOURCE
+    )
 
 
 # ----- checks and diagnostics -----
@@ -348,9 +364,7 @@ def test_fail_records_the_last_rung_and_codes(
     assert failure.rung == Rung.SOURCE
     assert "E_IMPORT_DENIED" in failure.codes
     saved = json.loads(
-        (tmp_path / "runs" / "run" / "attempt_1" / "build_failure.json").read_text(
-            encoding="utf-8"
-        )
+        session.store.read_artifact("run", 1, "build_failure.json").content
     )
     assert saved["rung"] == "source"
     assert saved["codes"] == failure.codes

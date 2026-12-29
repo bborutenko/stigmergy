@@ -27,10 +27,14 @@ class Settings(BaseSettings):
     # nodes per attempt, so its own bound is separate and much smaller.
     GRAPH_RECURSION_LIMIT: int = Field(default=30, ge=1)
 
-    # The folder the run works on: the agents' file tools, the custom tools'
-    # relative paths and the artifact store all hang off it. The CLI sets this
-    # before any agent is built, so a value here is the fallback.
+    # The folder the run works on: the agents' file tools and the custom tools'
+    # relative paths hang off it. The CLI sets this before any agent is built,
+    # so a value here is the fallback.
     WORKSPACE_ROOT: str = "."
+
+    # The SQLite database that holds runs, attempts and their artifacts. A
+    # relative path resolves against the workspace root.
+    DB_PATH: str = ".stigmergy/stigmergy.db"
 
     # Application logging: the minimum level written to the log file, and the
     # rotation bounds for that file. An invalid level is a settings error.

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from tools import run_query, search
+from tools import judger_run_query, run_query, search
 
 _DUMMY_ENV = {
     "PLANNER_MODEL": "test/planner",
@@ -78,6 +78,66 @@ def test_search_reports_no_matches(
     assert search.invoke({"query": "absent"}) == (
         "No matches for 'absent' under .."
     )
+
+
+def test_judger_run_query_description_points_at_the_project_store() -> None:
+    assert judger_run_query.name == "run_query"
+    description = judger_run_query.description
+    assert ".stigmergy/stigmergy.db" in description
+    assert "DB_PATH" in description
+
+
+def test_run_query_description_does_not_advertise_the_project_store() -> None:
+    description = run_query.description
+    assert ".stigmergy/stigmergy.db" not in description
+
+
+def _project_store(workspace: Path) -> Path:
+    db = workspace / ".stigmergy" / "stigmergy.db"
+    db.parent.mkdir(parents=True, exist_ok=True)
+    with sqlite3.connect(db) as conn:
+        conn.execute("CREATE TABLE items (name TEXT)")
+        conn.executemany("INSERT INTO items VALUES (?)", [("secret",)])
+    return db
+
+
+@pytest.mark.parametrize("use_absolute_path", [False, True])
+def test_run_query_refuses_the_project_store_without_touching_it(
+    monkeypatch: pytest.MonkeyPatch,
+    _offline_settings,
+    tmp_path: Path,
+    use_absolute_path: bool,
+) -> None:
+    workspace = _workspace(monkeypatch, _offline_settings, tmp_path)
+    monkeypatch.setattr(_offline_settings.st, "DB_PATH", ".stigmergy/stigmergy.db")
+    db = _project_store(workspace)
+    before_bytes = db.read_bytes()
+    before_mtime = db.stat().st_mtime_ns
+
+    db_path = str(db.resolve()) if use_absolute_path else ".stigmergy/stigmergy.db"
+    result = run_query.invoke({"db_path": db_path, "sql": "SELECT name FROM items"})
+
+    assert result == "ERROR: the stigmergy database is available only to the Judger."
+    assert db.read_bytes() == before_bytes
+    assert db.stat().st_mtime_ns == before_mtime
+
+
+def test_judger_run_query_can_read_the_project_store(
+    monkeypatch: pytest.MonkeyPatch, _offline_settings, tmp_path: Path
+) -> None:
+    workspace = _workspace(monkeypatch, _offline_settings, tmp_path)
+    monkeypatch.setattr(_offline_settings.st, "DB_PATH", ".stigmergy/stigmergy.db")
+    _project_store(workspace)
+
+    result = judger_run_query.invoke(
+        {
+            "db_path": ".stigmergy/stigmergy.db",
+            "sql": "SELECT name FROM items ORDER BY name",
+        }
+    )
+
+    assert "name" in result
+    assert "secret" in result
 
 
 def test_run_query_reads_a_relative_database_inside_the_workspace(

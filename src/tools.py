@@ -16,6 +16,7 @@ import urllib.parse
 
 import httpx
 from langchain.tools import tool
+from langchain_core.tools import StructuredTool
 
 from workspace import resolve_in_workspace
 
@@ -105,19 +106,15 @@ def fetch_url(url: str) -> str:
     return body[:MAX_RESULT_CHARS]
 
 
-@tool
-def run_query(db_path: str, sql: str) -> str:
-    """Run a READ-ONLY SQL query against a local SQLite database.
+def _execute_query(
+    db_path: str, sql: str, *, allow_project_store: bool
+) -> str:
+    """Shared implementation of the generic and Judger ``run_query`` tools."""
+    from workspace import db_path as project_db_path
 
-    The database is opened in read-only mode, so no data can be modified.
-    Use this when the gathered documents are stored in structured form and
-    need filtering or aggregation. Returns up to 100 rows as text.
-
-    Args:
-        db_path: Path to a .db / .sqlite file, relative to the workspace root.
-        sql: A SELECT statement, e.g. "SELECT name, size FROM files".
-    """
     path = resolve_in_workspace(db_path)
+    if not allow_project_store and path == project_db_path().resolve():
+        return "ERROR: the stigmergy database is available only to the Judger."
     if not path.is_file():
         return f"ERROR: database file not found: {db_path}"
     try:
@@ -135,3 +132,38 @@ def run_query(db_path: str, sql: str) -> str:
     lines = [header, "-" * len(header)]
     lines += [" | ".join(str(v) for v in row) for row in rows]
     return "\n".join(lines)[:MAX_RESULT_CHARS]
+
+
+@tool
+def run_query(db_path: str, sql: str) -> str:
+    """Run a READ-ONLY SQL query against a local SQLite database.
+
+    The database is opened in read-only mode, so no data can be modified.
+    Use this when the gathered documents are stored in structured form and
+    need filtering or aggregation. Returns up to 100 rows as text.
+
+    Args:
+        db_path: Path to a .db / .sqlite file, relative to the workspace root.
+        sql: A SELECT statement, e.g. "SELECT name, size FROM files".
+    """
+    return _execute_query(db_path, sql, allow_project_store=False)
+
+
+def _judger_run_query(db_path: str, sql: str) -> str:
+    return _execute_query(db_path, sql, allow_project_store=True)
+
+
+judger_run_query = StructuredTool.from_function(
+    func=_judger_run_query,
+    name="run_query",
+    description=(
+        "Run a READ-ONLY SQL query against a local SQLite database, including "
+        "the stigmergy project store `.stigmergy/stigmergy.db` (relative to the "
+        "workspace root, override with `DB_PATH`); its schema is described in "
+        "the system prompt. The database is opened in read-only mode, so no "
+        "data can be modified. Returns up to 100 rows as text.\n\n"
+        "Args:\n"
+        "    db_path: Path to a .db / .sqlite file, relative to the workspace root.\n"
+        "    sql: A SELECT statement, e.g. \"SELECT name, size FROM files\"."
+    ),
+)

@@ -87,8 +87,6 @@ execution, package installation or multi-user access.
 - Extending the isolation to dynamic-graph node execution.
 - A container-based runner (the boundary the design actually needs before `execute` is
   ever granted).
-- Per-run artifact layout driven by the SQLite store instead of the current
-  `.stigmergy/runs/` directory.
 
 ---
 

@@ -1,12 +1,32 @@
-"""Where a build's artifacts land.
+"""Persistence for runs, attempts and their artifacts.
 
-The store is file-based today: one directory per attempt under the artifact
-root. SQLite replaces this layer later, so callers depend on ``ArtifactStore``
-and the deterministic file names it writes, not on the directory layout.
+``Store`` is the seam callers depend on; ``SQLiteStore`` is the SQLite-backed
+implementation.
 """
 
 from __future__ import annotations
 
-from .artifacts import DEFAULT_ARTIFACT_ROOT, ArtifactStore
+from .description import DATABASE_GUIDE
+from .sqlite import SCHEMA_VERSION, SQLiteStore
+from .store import (
+    ArtifactInfo,
+    ArtifactRecord,
+    RecordNotFound,
+    StorageError,
+    Store,
+    StoredAttempt,
+    StoredRun,
+)
 
-__all__ = ["DEFAULT_ARTIFACT_ROOT", "ArtifactStore"]
+__all__ = [
+    "ArtifactInfo",
+    "ArtifactRecord",
+    "DATABASE_GUIDE",
+    "RecordNotFound",
+    "SCHEMA_VERSION",
+    "SQLiteStore",
+    "StorageError",
+    "Store",
+    "StoredAttempt",
+    "StoredRun",
+]

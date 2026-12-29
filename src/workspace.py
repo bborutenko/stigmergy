@@ -1,13 +1,13 @@
 """The one home of the run's working root.
 
 Everything that touches the user's folder — the agents' built-in file tools, the
-custom ``search``/``run_query`` tools, and the artifact store — resolves its
-paths through this module. Moving the root (``--workspace`` or
-``WORKSPACE_ROOT``) therefore moves the whole run, not one tool.
+custom ``search``/``run_query`` tools, and the SQLite database — resolves its
+paths through this module. Moving the root (``WORKSPACE_ROOT``) therefore moves
+the whole run, not one tool.
 
 Importing this module has no side effects: ``settings`` is imported lazily
-inside :func:`workspace_root`, because importing it constructs ``Settings()``
-and reads ``.env`` from the process cwd.
+inside :func:`workspace_root` and :func:`db_path`, because importing it
+constructs ``Settings()`` and reads ``.env`` from the stigmergy repository root.
 """
 
 from __future__ import annotations
@@ -15,10 +15,6 @@ from __future__ import annotations
 from pathlib import Path
 
 from deepagents.backends.local_shell import LocalShellBackend
-
-# Artifacts are hidden inside the workspace so a run leaves everything it
-# produced next to the project it worked on.
-_RUNS_DIR = Path(".stigmergy") / "runs"
 
 
 def workspace_root() -> Path:
@@ -60,6 +56,16 @@ def workspace_backend() -> LocalShellBackend:
     )
 
 
-def artifacts_root() -> Path:
-    """Where run artifacts live: ``<workspace>/.stigmergy/runs``."""
-    return workspace_root() / _RUNS_DIR
+def db_path() -> Path:
+    """The SQLite database file.
+
+    Read from ``DB_PATH`` at call time. A relative path is resolved under
+    :func:`workspace_root`, so the database sits hidden inside the workspace;
+    an absolute path is returned expanded as it is.
+    """
+    from config.settings import st
+
+    path = Path(st.DB_PATH).expanduser()
+    if path.is_absolute():
+        return path
+    return workspace_root() / path

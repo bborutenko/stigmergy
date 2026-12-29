@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from langgraph.graph.state import CompiledStateGraph
 
-from storage import ArtifactStore
+from storage import SQLiteStore
 
 SRC = Path(__file__).resolve().parents[2] / "src"
 
@@ -39,11 +39,15 @@ def test_build_builder_agent_requires_a_session(builder_agents) -> None:
 def test_build_builder_agent_constructs_a_compiled_graph(
     builder_agents, tmp_path: Path, sample_plan
 ) -> None:
+    store = SQLiteStore(":memory:")
+    store.start_run("run", "goal")
+    store.start_attempt("run", 1)
     session = builder_agents.BuildSession(
         plan=sample_plan,
         run_id="run",
         attempt=1,
-        store=ArtifactStore(tmp_path / "runs"),
+        store=store,
+        workspace=tmp_path,
         max_repairs=5,
         timeout_s=30.0,
     )

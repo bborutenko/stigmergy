@@ -39,25 +39,25 @@ def build_tools(session: JudgerSession) -> list[BaseTool]:
 
     @tool
     def list_artifacts() -> str:
-        """List the files this attempt left in its artifact directory, as JSON.
+        """List the artifacts this attempt recorded in the database, as JSON.
 
-        The result has ``directory`` and ``files``: bare file names, sorted.
-        Pass one of them to ``read_artifact`` to read its content. Typical
-        names are ``plan.json``, ``graph.py``, ``checks.json``, ``manifest.json``
-        and ``build_failure.json``, but list the directory instead of assuming.
+        The result has ``files``: bare artifact names, sorted. Pass one of them
+        to ``read_artifact`` to read its content. Typical names are
+        ``plan.json``, ``graph.py``, ``checks.json``, ``manifest.json`` and
+        ``build_failure.json``, but list the artifacts instead of assuming.
         """
         return _guard("list_artifacts", session.list_artifacts)
 
     @tool
     def read_artifact(name: str) -> str:
-        """Read one artifact file from this attempt, as JSON.
+        """Read one recorded artifact from this attempt, as JSON.
 
-        ``name`` is a bare file name from ``list_artifacts``; absolute paths,
-        path separators and ``..`` are rejected. Returns ``content``,
+        ``name`` is a bare artifact name from ``list_artifacts``; absolute
+        paths, path separators and ``..`` are rejected. Returns ``content``,
         ``truncated`` and ``total_chars``. Content over 20000 characters is
-        truncated, so read the plan and the files that matter first. A missing
-        file returns ``{"ok": false, "error": "artifact_not_found"}`` with the
-        available names.
+        truncated, so read the plan and the artifacts that matter first. A
+        missing artifact returns ``{"ok": false, "error": "artifact_not_found"}``
+        with the available names.
 
         An artifact states what the run claims. It is not evidence until you
         have verified the claim against the real project files.

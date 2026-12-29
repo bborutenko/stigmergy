@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from langgraph.graph.state import CompiledStateGraph
 
-from storage import ArtifactStore
+from storage import SQLiteStore
 
 SRC = Path(__file__).resolve().parents[2] / "src"
 
@@ -40,16 +40,29 @@ def test_build_judger_agent_requires_a_session(judger_agents) -> None:
 def test_build_judger_agent_constructs_a_compiled_graph(
     judger_agents, tmp_path: Path, sample_plan
 ) -> None:
+    store = SQLiteStore(":memory:")
+    store.start_run("run", "goal")
+    store.start_attempt("run", 1)
     session = judger_agents.JudgerSession(
         plan=sample_plan,
         run_id="run",
         attempt=1,
-        store=ArtifactStore(tmp_path / "runs"),
+        store=store,
     )
 
     agent = judger_agents.build_judger_agent(session=session)
 
     assert isinstance(agent, CompiledStateGraph)
+
+
+def test_judger_prompt_appends_the_database_guide_once() -> None:
+    from judger.prompts import JUDGER_SYSTEM_PROMPT
+    from storage.description import DATABASE_GUIDE
+
+    prompt = JUDGER_SYSTEM_PROMPT
+    assert prompt.count(DATABASE_GUIDE) == 1
+    assert prompt.endswith(DATABASE_GUIDE)
+    assert prompt.index("You are the Judger") < prompt.index(DATABASE_GUIDE)
 
 
 def test_importing_judger_does_not_import_settings_or_agents() -> None:

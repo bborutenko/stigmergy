@@ -1,9 +1,9 @@
 """The Judger agent: a deepagents agent bound to one ``JudgerSession``.
 
-The agent's own tools read the plan, list and read the attempt's artifacts, and
-check the coverage of a draft verdict. The filesystem tools deepagents adds stay
-available for reading the real project, and the final answer is a typed
-``Verdict`` through ``ToolStrategy``.
+The agent's own tools read the plan, list and read the attempt's recorded
+artifacts, and check the coverage of a draft verdict. The filesystem tools
+deepagents adds stay available for reading the real project, and the final
+answer is a typed ``Verdict`` through ``ToolStrategy``.
 
 Read-only is a prompt rule, not a tool restriction: the harness profile is
 registered per provider and merged globally, so excluding `write_file` and
@@ -28,7 +28,7 @@ from langgraph.graph.state import CompiledStateGraph
 
 from contracts import Verdict
 from config.settings import st
-from tools import run_query, search
+from tools import judger_run_query, search
 from workspace import workspace_backend
 
 from .prompts import JUDGER_SYSTEM_PROMPT
@@ -54,12 +54,12 @@ def build_judger_agent(*, session: JudgerSession) -> CompiledStateGraph:
     """Build the Judger agent bound to ``session`` and one run attempt.
 
     ``fetch_url`` is not offered: judging is a local, offline check of the files
-    and artifacts this run left behind. ``ask_human`` is planner-only.
+    and artifacts this run left behind.
     """
     return create_deep_agent(
         model=init_chat_model(st.judger_model, api_key=st.API_KEY),
         system_prompt=JUDGER_SYSTEM_PROMPT,
-        tools=[*build_tools(session), search, run_query],
+        tools=[*build_tools(session), search, judger_run_query],
         # The verdict is a typed object, not prose. ToolStrategy is a tool call,
         # so it works with every provider; its validators feed an inconsistent
         # verdict back to the model instead of accepting it.

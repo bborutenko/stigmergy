@@ -1,9 +1,9 @@
 """What the static graph needs, gathered into one injectable value.
 
-The graph never imports an agent module, a settings value or a store path
+The graph never imports an agent module, a settings value or a database path
 itself: it receives them. That is what lets a test run the real graph with
-scripted agents and a temporary artifact root, and it keeps the production
-imports (which read settings and need an API key) inside ``default_deps``.
+scripted agents and an in-memory store, and it keeps the production imports
+(which read settings and need an API key) inside ``default_deps``.
 """
 
 from __future__ import annotations
@@ -13,10 +13,11 @@ from typing import Protocol
 
 from langgraph.graph.state import CompiledStateGraph
 
-from builder.nodes import NodeFactory
 from builder.session import BuildSession
 from judger.session import JudgerSession
-from storage import ArtifactStore
+from storage import SQLiteStore, Store
+
+from .dynamic.nodes import NodeFactory
 
 
 class BuilderFactory(Protocol):
@@ -38,15 +39,16 @@ class StaticDeps:
     ``planner`` is the compiled planner graph. ``builder`` and ``judger`` are
     factories that bind the matching agent to one attempt's session.
     ``node_factory`` builds the callable behind each dynamic node, ``store``
-    persists artifacts, ``max_attempts`` caps the plan/build/execute/judge loop,
-    and ``recursion_limit`` bounds one dynamic-graph run.
+    persists every run record and artifact, ``max_attempts`` caps the
+    plan/build/execute/judge loop, and ``recursion_limit`` bounds one
+    dynamic-graph run.
     """
 
     planner: CompiledStateGraph
     builder: BuilderFactory
     judger: JudgerFactory
     node_factory: NodeFactory
-    store: ArtifactStore
+    store: Store
     max_attempts: int
     recursion_limit: int
 
@@ -59,18 +61,19 @@ def default_deps() -> StaticDeps:
     key, so importing this module must not pull them in.
     """
     from builder.agents import build_builder_agent
-    from builder.nodes import GeneralNodeFactory
     from judger.agents import build_judger_agent
     from planner.agents import planner
     from config.settings import st
-    from workspace import artifacts_root
+    from workspace import db_path
+
+    from .dynamic import GeneralNodeFactory
 
     return StaticDeps(
         planner=planner,
         builder=build_builder_agent,
         judger=build_judger_agent,
         node_factory=GeneralNodeFactory(),
-        store=ArtifactStore(artifacts_root()),
+        store=SQLiteStore(db_path()),
         max_attempts=st.BUILD_MAX_ATTEMPTS,
         recursion_limit=st.GRAPH_RECURSION_LIMIT,
     )

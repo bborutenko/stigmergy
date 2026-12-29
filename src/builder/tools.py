@@ -107,9 +107,9 @@ def build_tools(session: BuildSession) -> list[BaseTool]:
 
         Call this only after ``check_graph("dry_run")`` passed on the current
         source. It saves the source, the manifest and every check result, and
-        returns JSON with ``ok``, ``graph_id``, ``manifest_sha256`` and ``path``.
-        After acceptance no further ``write_graph`` calls are allowed; do not
-        keep polishing.
+        returns JSON with ``ok``, ``graph_id`` and ``manifest_sha256``. After
+        acceptance no further ``write_graph`` calls are allowed; do not keep
+        polishing.
         """
         return _guard("accept_graph", session.accept)
 

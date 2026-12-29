@@ -9,7 +9,14 @@ import pytest
 
 from contracts import Discrepancy, Plan, TaskVerdict, Verdict
 from judger import MAX_ARTIFACT_CHARS, JudgerSession
-from storage import ArtifactStore
+from storage import SQLiteStore
+
+
+def _store(run_id: str = "run", attempt: int = 1) -> SQLiteStore:
+    store = SQLiteStore(":memory:")
+    store.start_run(run_id, "test goal")
+    store.start_attempt(run_id, attempt)
+    return store
 
 
 def _session(
@@ -23,14 +30,8 @@ def _session(
         plan=plan,
         run_id=run_id,
         attempt=attempt,
-        store=ArtifactStore(tmp_path / "runs"),
+        store=_store(run_id, attempt),
     )
-
-
-def _attempt_dir(tmp_path: Path, run_id: str = "run", attempt: int = 1) -> Path:
-    directory = tmp_path / "runs" / run_id / f"attempt_{attempt}"
-    directory.mkdir(parents=True, exist_ok=True)
-    return directory
 
 
 def _done(task_id: str) -> TaskVerdict:
@@ -59,7 +60,7 @@ def _verdict(per_task: list[TaskVerdict], **overrides: object) -> Verdict:
 def test_constructor_arguments_are_readable_plain_attributes(
     tmp_path: Path, sample_plan: Plan
 ) -> None:
-    store = ArtifactStore(tmp_path / "runs")
+    store = _store("run-7", 3)
 
     session = JudgerSession(
         plan=sample_plan, run_id="run-7", attempt=3, store=store
@@ -88,32 +89,26 @@ def test_read_plan_round_trips_the_plan_json(
 # ----- list_artifacts -----
 
 
-def test_list_artifacts_lists_only_files_and_sorts_them(
+def test_list_artifacts_lists_only_stored_artifacts_and_sorts_them(
     tmp_path: Path, sample_plan: Plan
 ) -> None:
     session = _session(tmp_path, sample_plan)
-    directory = _attempt_dir(tmp_path)
-    (directory / "z.txt").write_text("z", encoding="utf-8")
-    (directory / "plan.json").write_text("{}", encoding="utf-8")
-    (directory / "nested").mkdir()
+    session.store.save_artifact("run", 1, "z.txt", "z")
+    session.store.save_artifact("run", 1, "a.txt", "a")
 
     payload = json.loads(session.list_artifacts())
 
-    assert payload["ok"] is True
-    assert payload["files"] == ["plan.json", "z.txt"]
-    assert payload["directory"] == str(directory)
+    assert payload == {"ok": True, "files": ["a.txt", "z.txt"]}
 
 
-def test_list_artifacts_creates_and_reports_an_empty_attempt_directory(
+def test_list_artifacts_reports_an_empty_attempt(
     tmp_path: Path, sample_plan: Plan
 ) -> None:
     session = _session(tmp_path, sample_plan, run_id="fresh", attempt=2)
 
     payload = json.loads(session.list_artifacts())
 
-    assert payload["ok"] is True
-    assert payload["files"] == []
-    assert Path(payload["directory"]).is_dir()
+    assert payload == {"ok": True, "files": []}
 
 
 # ----- read_artifact -----
@@ -123,9 +118,7 @@ def test_read_artifact_returns_the_file_content(
     tmp_path: Path, sample_plan: Plan
 ) -> None:
     session = _session(tmp_path, sample_plan)
-    _attempt_dir(tmp_path).joinpath("notes.txt").write_text(
-        "hello world", encoding="utf-8"
-    )
+    session.store.save_artifact("run", 1, "notes.txt", "hello world")
 
     payload = json.loads(session.read_artifact("notes.txt"))
 
@@ -146,7 +139,7 @@ def test_read_artifact_truncates_at_twenty_thousand_chars(
 
     session = _session(tmp_path, sample_plan)
     text = "a" * (MAX_ARTIFACT_CHARS + 500)
-    _attempt_dir(tmp_path).joinpath("big.log").write_text(text, encoding="utf-8")
+    session.store.save_artifact("run", 1, "big.log", text)
 
     payload = json.loads(session.read_artifact("big.log"))
 
@@ -185,15 +178,14 @@ def test_read_artifact_missing_file_reports_the_available_names(
     tmp_path: Path, sample_plan: Plan
 ) -> None:
     session = _session(tmp_path, sample_plan)
-    directory = _attempt_dir(tmp_path)
-    (directory / "plan.json").write_text("{}", encoding="utf-8")
-    (directory / "graph.py").write_text("x = 1\n", encoding="utf-8")
+    session.store.save_artifact("run", 1, "notes.txt", "notes")
+    session.store.save_artifact("run", 1, "log.txt", "log")
 
     payload = json.loads(session.read_artifact("missing.txt"))
 
     assert payload["ok"] is False
     assert payload["error"] == "artifact_not_found"
-    assert payload["available"] == ["graph.py", "plan.json"]
+    assert payload["available"] == ["log.txt", "notes.txt"]
     assert "missing.txt" in payload["detail"]
 
 

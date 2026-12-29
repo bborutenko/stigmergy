@@ -90,7 +90,8 @@ Each General instance:
 
 It is built with `ToolStrategy(<JSON Schema>)`, so the final answer is the structured
 object, not prose. The caller may pass a `NodeResult` subclass with extra fields; its
-JSON Schema is what the model fills.
+JSON Schema is what the model fills. The General instance does not write to SQLite; the
+harness persists its structured result into the run's `RunReport.node_outputs`.
 
 It will run **inside the sandbox** (`components/sandbox.md`) once dynamic-graph
 execution exists. Today only the Builder's authoring step is isolated.
@@ -133,7 +134,12 @@ execution exists. Today only the Builder's authoring step is isolated.
 - Structured output: `ToolStrategy(output_schema)` means a node's answer is a filled
   `NodeResult`, not prose.
 - Tools: the deepagents filesystem built-ins plus the shared `search`, `fetch_url`,
-  `run_query` from `src/tools.py`. `ask_human` is planner-only.
+  `run_query` from `src/tools.py`. `ask_human` is planner-only. `run_query` is for
+  application/workspace SQLite files only; it refuses the project store
+  (`.stigmergy/stigmergy.db`, `DB_PATH` override) with
+  `ERROR: the stigmergy database is available only to the Judger.` `DATABASE_GUIDE`
+  (`src/storage/description.py`) is not appended to the General system prompt; only the
+  Judger receives it.
 - `GENERAL_MODEL` in `.env` gives the worker its own model; it is required
   (`st.general_model` = `API_PROVIDER:GENERAL_MODEL`).
 
