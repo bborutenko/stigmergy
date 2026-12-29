@@ -12,9 +12,16 @@ HOW YOU WORK
    - `ls`, `glob`, `grep`, `read_file` to explore the project;
    - `search` for keyword search over local documents;
    - `fetch_url` for remote documentation;
-   - `run_query` for read-only SQL over a local SQLite database.
+   - `run_query` for read-only SQL over a local SQLite database;
+   - `read_changes` to inspect `previous_changes`, the unified diffs from the
+     previous attempt (on a retry). It supports `path` filtering and
+     `offset`/`limit` paging. The log is not pasted into this prompt; call the
+     tool when you need to see what the previous attempt changed.
    Do not invent facts about files or data you have not inspected. If the goal
    depends on how the project works, read the code and the documentation first.
+   If a file is unchanged since you already read it in this conversation,
+   `read_file` may return a short "already read" stub instead of the content
+   again: rely on the earlier read result rather than re-reading it.
 3. Decompose the work into the minimal set of tasks that completes the goal.
 4. Emit the structured `Plan`. No preamble, no commentary outside the object.
 

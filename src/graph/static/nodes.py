@@ -19,6 +19,7 @@ from contracts import (
 )
 from events import phase, sink
 from judger import JudgerSession
+from workspace import extract_changes
 
 from ..deps import StaticDeps
 from ..dynamic import run_graph
@@ -39,16 +40,27 @@ class PlanNode:
     def __call__(self, state: StaticState) -> dict[str, Any]:
         attempt = state["attempt"]
         run_id = run_id_of(state)
+        config = {"configurable": {"thread_id": run_id}}
+        # The planner keeps one checkpointed thread per run, and its `changes`
+        # field accumulates through operator.add. Remember what was already
+        # there so this attempt only carries the records it appended.
+        planner_change_count = len(extract_changes(self.deps.planner, config))
         phase("plan", "started", detail=f"attempt {attempt}")
         self.deps.store.start_run(run_id, state["goal"])
         self.deps.store.start_attempt(run_id, attempt)
+        new_changes: list[dict[str, Any]] = []
         try:
-            plan = self._plan(state)
+            plan, new_changes = self._plan(
+                state, config, before_change_count=planner_change_count
+            )
         except GraphBubbleUp:
             # An interrupt is a pause, not a failure: let the graph stop so a
             # resumed run continues this phase.
             raise
         except Exception as error:  # noqa: BLE001 - recorded, then retried
+            new_changes = _changes_since(
+                extract_changes(self.deps.planner, config), planner_change_count
+            )
             detail = f"{type(error).__name__}: {error}"
             logger.exception(
                 "plan phase failed", extra={"run_id": run_id, "attempt": attempt}
@@ -57,19 +69,44 @@ class PlanNode:
                 run_id, attempt, f"planning failed: {_short(detail)}"
             )
             phase("plan", "failed", detail=_short(detail))
-            return {"error": f"planning failed: {detail}"}
+            return {
+                "error": f"planning failed: {detail}",
+                **_changes_update(state, new_changes),
+            }
 
         self.deps.store.save_plan(run_id, attempt, plan)
         self.deps.store.set_attempt_status(run_id, attempt, "planned")
         phase("plan", "finished", detail=f"attempt {attempt}")
-        return {"plan": plan.model_dump(mode="json"), "error": ""}
+        return {
+            "plan": plan.model_dump(mode="json"),
+            "error": "",
+            **_changes_update(state, new_changes, include_empty=True),
+        }
 
-    def _plan(self, state: StaticState) -> Plan:
+    def _plan(
+        self,
+        state: StaticState,
+        config: dict[str, Any] | None = None,
+        *,
+        before_change_count: int | None = None,
+    ) -> tuple[Plan, list[dict[str, Any]]]:
+        run_config = config or {"configurable": {"thread_id": run_id_of(state)}}
+        if before_change_count is None:
+            before_change_count = len(
+                extract_changes(self.deps.planner, run_config)
+            )
         result = self.deps.planner.invoke(
-            {"messages": [{"role": "user", "content": _plan_prompt(state)}]},
-            config={"configurable": {"thread_id": run_id_of(state)}},
+            {
+                "messages": [{"role": "user", "content": _plan_prompt(state)}],
+                "previous_changes": list(state.get("previous_changes", [])),
+            },
+            config=run_config,
         )
-        return Plan.model_validate(_structured(result, "planner"))
+        changes = _changes_since(
+            extract_changes(self.deps.planner, run_config, result),
+            before_change_count,
+        )
+        return Plan.model_validate(_structured(result, "planner")), changes
 
 
 class BuildNode:
@@ -120,19 +157,24 @@ class BuildNode:
                 timeout_s=st.SANDBOX_TIMEOUT_S,
             )
             feedback = _feedback(state) if self._include_feedback else ""
+            config = {"configurable": {"thread_id": f"{run_id}:build:{attempt}"}}
+            agent = None
+            new_changes: list[dict[str, Any]] = []
             try:
                 agent = self.deps.builder(session=session)
-                agent.invoke(
+                result = agent.invoke(
                     {
                         "messages": [
                             {"role": "user", "content": _build_prompt(plan, feedback)}
                         ]
                     },
-                    config={"configurable": {"thread_id": f"{run_id}:build:{attempt}"}},
+                    config=config,
                 )
+                new_changes = extract_changes(agent, config, result)
             except GraphBubbleUp:
                 raise
             except Exception as error:  # noqa: BLE001 - recorded, then retried
+                new_changes = extract_changes(agent, config)
                 failure = _failure(session)
                 detail = f"{type(error).__name__}: {error}"
                 logger.exception(
@@ -142,7 +184,10 @@ class BuildNode:
                     run_id, attempt, "build_failed", _short(detail)
                 )
                 phase("build", "failed", detail=_short(detail))
-                return {"error": f"building failed: {detail}; {failure.detail}"}
+                return {
+                    "error": f"building failed: {detail}; {failure.detail}",
+                    **_changes_update(state, new_changes),
+                }
 
             if not session.accepted:
                 failure = _failure(session)
@@ -153,13 +198,20 @@ class BuildNode:
                     _short(f"{failure.reason}: {failure.detail}"),
                 )
                 phase("build", "failed", detail=failure.reason)
-                return {"error": f"build failed ({failure.reason}): {failure.detail}"}
+                return {
+                    "error": f"build failed ({failure.reason}): {failure.detail}",
+                    **_changes_update(state, new_changes),
+                }
 
             manifest = self.deps.store.load_manifest(run_id, attempt)
 
         self.deps.store.set_attempt_status(run_id, attempt, "built")
         phase("build", "finished", detail=f"attempt {attempt}")
-        return {"manifest": manifest.model_dump(mode="json"), "error": ""}
+        return {
+            "manifest": manifest.model_dump(mode="json"),
+            "error": "",
+            **_changes_update(state, new_changes, include_empty=True),
+        }
 
 
 class ExecuteNode:
@@ -174,12 +226,14 @@ class ExecuteNode:
         run_id = run_id_of(state)
         phase("execute", "started", detail=f"attempt {attempt}")
 
+        new_changes: list[dict[str, Any]] = []
+        factory = _with_changes_sink(self.deps.node_factory, new_changes.extend)
         report = run_graph(
             GraphManifest.model_validate(state["manifest"]),
             Plan.model_validate(state["plan"]),
             run_id=run_id,
             attempt=attempt,
-            factory=self.deps.node_factory,
+            factory=factory,
             recursion_limit=self.deps.recursion_limit,
             # The dynamic graph is a nested run: its own writer is scoped to its
             # namespace, so forward through the one captured here.
@@ -194,7 +248,10 @@ class ExecuteNode:
             )
         status = "finished" if report.outcome == "completed" else "failed"
         phase("execute", status, detail=_short(report.summary))
-        return {"report": report.model_dump(mode="json")}
+        return {
+            "report": report.model_dump(mode="json"),
+            **_changes_update(state, new_changes, include_empty=True),
+        }
 
 
 class JudgeNode:
@@ -213,16 +270,21 @@ class JudgeNode:
         session = JudgerSession(
             plan=plan, run_id=run_id, attempt=attempt, store=self.deps.store
         )
+        config = {"configurable": {"thread_id": f"{run_id}:judge:{attempt}"}}
+        agent = None
+        new_changes: list[dict[str, Any]] = []
         try:
             agent = self.deps.judger(session=session)
             result = agent.invoke(
                 {"messages": [{"role": "user", "content": _judge_prompt(attempt)}]},
-                config={"configurable": {"thread_id": f"{run_id}:judge:{attempt}"}},
+                config=config,
             )
+            new_changes = extract_changes(agent, config, result)
             verdict = Verdict.model_validate(_structured(result, "judger"))
         except GraphBubbleUp:
             raise
         except Exception as error:  # noqa: BLE001 - recorded, then retried
+            new_changes = extract_changes(agent, config)
             detail = f"{type(error).__name__}: {error}"
             logger.exception(
                 "judge phase failed", extra={"run_id": run_id, "attempt": attempt}
@@ -231,7 +293,10 @@ class JudgeNode:
                 run_id, attempt, f"judging failed: {_short(detail)}"
             )
             phase("judge", "failed", detail=_short(detail))
-            return {"error": f"judging failed: {detail}"}
+            return {
+                "error": f"judging failed: {detail}",
+                **_changes_update(state, new_changes),
+            }
 
         self.deps.store.save_verdict(run_id, attempt, verdict)
         self.deps.store.set_attempt_status(
@@ -242,7 +307,11 @@ class JudgeNode:
         )
         outcome = "passed" if verdict.passed else "not passed"
         phase("judge", "finished", detail=_short(f"{outcome}: {verdict.summary}"))
-        return {"verdict": verdict.model_dump(mode="json"), "error": ""}
+        return {
+            "verdict": verdict.model_dump(mode="json"),
+            "error": "",
+            **_changes_update(state, new_changes, include_empty=True),
+        }
 
 
 class FinalizeNode:
@@ -291,7 +360,48 @@ class RetryNode:
 
     def __call__(self, state: StaticState) -> dict[str, Any]:
         """Return the delta that starts the next attempt."""
-        return {"attempt": state["attempt"] + 1}
+        return {
+            "attempt": state["attempt"] + 1,
+            "previous_changes": state.get("changes", []),
+            "changes": [],
+        }
+
+
+def _with_changes_sink(factory: Any, sink: Any) -> Any:
+    """Add a change sink to a factory that supports it, else return it as is."""
+    method = getattr(factory, "with_changes_sink", None)
+    if callable(method):
+        return method(sink)
+    return factory
+
+
+def _changes_update(
+    state: StaticState,
+    new_changes: list[dict[str, Any]],
+    *,
+    include_empty: bool = False,
+) -> dict[str, list[dict[str, Any]]]:
+    """The state delta for ``changes``, omitting it when there is nothing to report."""
+    combined = [*state.get("changes", []), *new_changes]
+    if combined or include_empty:
+        return {"changes": combined}
+    return {}
+
+
+def _changes_since(
+    changes: list[dict[str, Any]], start: int
+) -> list[dict[str, Any]]:
+    """Only the records appended after the first ``start`` existing ones.
+
+    The planner's ``changes`` channel is cumulative across attempts on its
+    shared thread. If the channel shrank (a fresh planner state) treat all
+    returned records as new rather than dropping them.
+    """
+    if start <= 0:
+        return changes
+    if len(changes) < start:
+        return changes
+    return changes[start:]
 
 
 def _failure(session: BuildSession) -> BuildFailure:

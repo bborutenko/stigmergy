@@ -22,6 +22,10 @@ class StaticState(TypedDict, total=False):
       read it without touching the store.
     - ``error`` — why the current attempt stopped early; empty while on track.
       It survives to ``finalize`` so a run that gave up reports why.
+    - ``changes`` — workspace change records produced during the current
+      attempt, accumulated across its phases.
+    - ``previous_changes`` — the completed previous attempt's change records,
+      handed to the planner on retry (not injected into its prompt).
     """
 
     goal: str
@@ -33,6 +37,8 @@ class StaticState(TypedDict, total=False):
     report: dict[str, Any]
     verdict: dict[str, Any]
     error: str
+    changes: list[dict[str, Any]]
+    previous_changes: list[dict[str, Any]]
 
 
 def initial_state(goal: str, context: str = "") -> StaticState:

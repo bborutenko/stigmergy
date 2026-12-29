@@ -15,12 +15,12 @@ from deepagents import (
     create_deep_agent,
     register_harness_profile,
 )
-from langchain.agents.middleware import TodoListMiddleware
 from langchain.chat_models import init_chat_model
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph.state import CompiledStateGraph
 
 from config.settings import st
+from middlewares import ChangesState, workspace_middlewares
 from workspace import workspace_backend
 
 from .prompts import BUILDER_SYSTEM_PROMPT
@@ -53,5 +53,6 @@ def build_builder_agent(*, session: BuildSession) -> CompiledStateGraph:
         checkpointer=memory,
         # Without a backend the file tools work on agent state, not the real folder.
         backend=workspace_backend(),
-        middleware=[TodoListMiddleware()],
+        state_schema=ChangesState,
+        middleware=workspace_middlewares(),
     )

@@ -1,9 +1,8 @@
-"""The one home of the run's working root.
+"""Workspace root, path resolution and the deepagents backend.
 
-Everything that touches the user's folder — the agents' built-in file tools, the
-custom ``search``/``run_query`` tools, and the SQLite database — resolves its
-paths through this module. Moving the root (``WORKSPACE_ROOT``) therefore moves
-the whole run, not one tool.
+Everything that touches the user's folder resolves its paths through this
+module. Moving the root (``WORKSPACE_ROOT``) therefore moves the whole run, not
+one tool.
 
 Importing this module has no side effects: ``settings`` is imported lazily
 inside :func:`workspace_root` and :func:`db_path`, because importing it
@@ -47,9 +46,12 @@ def workspace_backend() -> LocalShellBackend:
 
     Without it ``create_deep_agent`` falls back to ``StateBackend``, whose file
     tools read and write agent state instead of the user's files. With
-    ``virtual_mode`` the root is the whole filesystem for the model, so ``..``
-    and absolute paths cannot leave it; shell execution stays out of reach
-    because every harness profile excludes the ``execute`` tool.
+    ``virtual_mode`` the root is the whole filesystem for the filesystem tools,
+    so ``..`` and absolute paths cannot leave it. ``virtual_mode`` confines only
+    those filesystem tools: the shell ``execute`` tool runs on the host with its
+    working directory at the workspace root and is NOT restricted by
+    ``virtual_mode``. ``inherit_env=False`` scrubs the inherited environment so
+    the shell does not see the process's secrets.
     """
     return LocalShellBackend(
         root_dir=workspace_root(), virtual_mode=True, inherit_env=False

@@ -152,3 +152,138 @@ def test_general_node_factory_rejects_a_non_model_non_mapping_response(
 
     with pytest.raises(TypeError):
         factory(_manifest_node("a"))("prompt")
+
+
+class _ChangingAgent:
+    """A fake General agent that reports changes from its state."""
+
+    def __init__(
+        self,
+        response: Any,
+        changes: list[dict[str, Any]],
+        error: Exception | None,
+    ) -> None:
+        self._response = response
+        self._changes = list(changes)
+        self._error = error
+
+    def invoke(self, messages: Any, config: Any) -> dict[str, Any]:
+        if self._error is not None:
+            raise self._error
+        return {
+            "structured_response": self._response,
+            "changes": list(self._changes),
+        }
+
+    def get_state(self, config: Any) -> Any:
+        from types import SimpleNamespace
+
+        return SimpleNamespace(values={"changes": list(self._changes)})
+
+
+def _fake_changing_general_factory(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    response: Any = None,
+    changes: list[dict[str, Any]] | None = None,
+    error: Exception | None = None,
+) -> tuple[GeneralNodeFactory, list[dict[str, Any]]]:
+    """Build a real GeneralNodeFactory over an agent that records changes."""
+    general = types.ModuleType("general")
+    agents = types.ModuleType("general.agents")
+    recorded_changes = list(changes or [])
+
+    def build_general_agent(**kwargs: Any) -> _ChangingAgent:
+        assert set(kwargs) == {"instructions", "output_schema"}
+        return _ChangingAgent(response, recorded_changes, error)
+
+    agents.build_general_agent = build_general_agent  # type: ignore[attr-defined]
+    general.agents = agents  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "general", general)
+    monkeypatch.setitem(sys.modules, "general.agents", agents)
+    return GeneralNodeFactory(), recorded_changes
+
+
+def test_with_changes_sink_returns_a_new_factory_and_leaves_the_original_alone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    response = NodeResult(summary="done", next_node="END", reason="finished")
+    changes = [{"path": "/a.txt", "tool": "write_file", "status": "created", "diff": "+a"}]
+    factory, _ = _fake_changing_general_factory(
+        monkeypatch, response=response, changes=changes
+    )
+    delivered: list[list[dict[str, Any]]] = []
+
+    derived = factory.with_changes_sink(delivered.append)
+
+    assert isinstance(derived, GeneralNodeFactory)
+    assert derived is not factory
+    # The original factory stays sink-free: invoking it reports nothing.
+    assert factory(_manifest_node("a"))("prompt") == {
+        "summary": "done",
+        "next_node": "END",
+        "reason": "finished",
+        "problem": None,
+    }
+    assert delivered == []
+    assert factory._changes_sink is None
+    assert derived._changes_sink == delivered.append
+
+
+def test_with_changes_sink_forwards_changes_on_success(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    response = NodeResult(summary="done", next_node="END", reason="finished")
+    changes = [
+        {"path": "/a.txt", "tool": "write_file", "status": "created", "diff": "+a"},
+        {"path": "/b.txt", "tool": "edit_file", "status": "modified", "diff": "-x\n+y"},
+    ]
+    factory, _ = _fake_changing_general_factory(
+        monkeypatch, response=response, changes=changes
+    )
+    delivered: list[list[dict[str, Any]]] = []
+
+    result = factory.with_changes_sink(delivered.append)(_manifest_node("a"))("prompt")
+
+    assert result == {
+        "summary": "done",
+        "next_node": "END",
+        "reason": "finished",
+        "problem": None,
+    }
+    assert delivered == [changes]
+
+
+def test_with_changes_sink_forwards_partial_changes_on_exception(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    changes = [
+        {"path": "/partial.txt", "tool": "edit_file", "status": "modified", "diff": "+p"}
+    ]
+    factory, _ = _fake_changing_general_factory(
+        monkeypatch,
+        response=None,
+        changes=changes,
+        error=RuntimeError("node exploded"),
+    )
+    delivered: list[list[dict[str, Any]]] = []
+
+    with pytest.raises(RuntimeError, match="node exploded"):
+        factory.with_changes_sink(delivered.append)(_manifest_node("a"))("prompt")
+
+    assert delivered == [changes]
+
+
+def test_with_changes_sink_does_not_mutate_the_receiver_sink() -> None:
+    factory = GeneralNodeFactory()
+    delivered: list[list[dict[str, Any]]] = []
+
+    derived = factory.with_changes_sink(delivered.append)
+
+    assert factory._changes_sink is None
+    assert derived._changes_sink == delivered.append
+
+    other: list[list[dict[str, Any]]] = []
+    derived_again = derived.with_changes_sink(other.append)
+    assert derived._changes_sink == delivered.append
+    assert derived_again._changes_sink == other.append

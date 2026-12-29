@@ -18,6 +18,9 @@ from collections.abc import Callable
 from typing import Any, Protocol
 
 from contracts import NodeManifest, as_dict
+from workspace import extract_changes
+
+ChangesSink = Callable[[list[dict[str, Any]]], None]
 
 NodeCallable = Callable[[str], dict[str, Any]]
 """Takes the rendered node prompt, returns the node's structured result."""
@@ -38,7 +41,19 @@ class NodeFactory(Protocol):
 
 
 class GeneralNodeFactory:
-    """Production factory: one General agent instance per manifest node."""
+    """Production factory: one General agent instance per manifest node.
+
+    ``_changes_sink`` is optional: when set, each node invocation forwards the
+    workspace change records it produced to the sink, including the partial
+    log when the invocation raises.
+    """
+
+    def __init__(self, *, _changes_sink: ChangesSink | None = None) -> None:
+        self._changes_sink = _changes_sink
+
+    def with_changes_sink(self, sink: ChangesSink) -> GeneralNodeFactory:
+        """A copy of this factory that reports each node's changes to ``sink``."""
+        return GeneralNodeFactory(_changes_sink=sink)
 
     def __call__(self, node: NodeManifest) -> NodeCallable:
         # Imported here, not at module scope: `general.agents` reads settings,
@@ -52,10 +67,18 @@ class GeneralNodeFactory:
 
         def invoke(prompt: str) -> dict[str, Any]:
             thread_id = str(uuid.uuid4())
-            result = agent.invoke(
-                {"messages": [{"role": "user", "content": prompt}]},
-                config={"configurable": {"thread_id": thread_id}},
-            )
+            config = {"configurable": {"thread_id": thread_id}}
+            try:
+                result = agent.invoke(
+                    {"messages": [{"role": "user", "content": prompt}]},
+                    config=config,
+                )
+            except BaseException:
+                if self._changes_sink is not None:
+                    self._changes_sink(extract_changes(agent, config))
+                raise
+            if self._changes_sink is not None:
+                self._changes_sink(extract_changes(agent, config, result))
             # The agent is built with `response_format`, so the typed answer is
             # under this key. A missing key is a broken agent, not a missing
             # result: let it raise instead of inventing a default.

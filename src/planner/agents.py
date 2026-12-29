@@ -5,7 +5,6 @@ from deepagents import (
     register_harness_profile,
 )
 from langchain.chat_models import init_chat_model
-from langchain.agents.middleware import TodoListMiddleware
 from langchain.agents.structured_output import ToolStrategy
 from langgraph.checkpoint.memory import MemorySaver
 
@@ -15,6 +14,8 @@ from workspace import workspace_backend
 from contracts import Plan
 
 from . import prompts as pr
+from .middlewares import PlannerState, planner_middlewares
+from .tools import read_changes
 
 # Trim the deepagents built-ins down to what a planner actually needs:
 # no recursive file deletion, no shell execution, no subagent spawning.
@@ -41,10 +42,11 @@ memory = MemorySaver()
 planner = create_deep_agent(
     model=init_chat_model(st.planner_model, api_key=st.API_KEY),
     system_prompt=pr.SYSTEM_PROMPT,
-    tools=[search, fetch_url, run_query],
+    tools=[search, fetch_url, run_query, read_changes],
     response_format=ToolStrategy(Plan),
     checkpointer=memory,
     # Without a backend the file tools work on agent state, not the real folder.
     backend=workspace_backend(),
-    middleware=[TodoListMiddleware()]
+    state_schema=PlannerState,
+    middleware=planner_middlewares(),
 )

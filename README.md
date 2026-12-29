@@ -51,7 +51,8 @@ src/
   server.py      # MCP server with two tools: run and run_from_plan
   runner.py      # run_goal / run_from_plan: invoke the static graph, return RunResult
   events.py      # semantic progress events for graph runs
-  workspace.py   # workspace root, paths and deepagents backend
+  workspace/     # workspace root, paths, change records and deepagents backend
+  middlewares/   # shared read-cache, change capture and filesystem middleware
   planner/       # planner agent (agents.py, prompts.py)
   general/       # General execution template (agents.py, prompts.py)
   contracts/     # pure pydantic contracts shared by every package
