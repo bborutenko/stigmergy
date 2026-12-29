@@ -9,9 +9,10 @@ from typing import Any
 
 import pytest
 
-from builder.nodes import GeneralNodeFactory
 from graph.deps import default_deps
-from workspace import artifacts_root
+from graph.dynamic import GeneralNodeFactory
+from storage import SQLiteStore
+from workspace import db_path
 
 
 def _fake_agent_module(name: str, attr: str, value: Any) -> types.ModuleType:
@@ -57,6 +58,7 @@ def test_default_deps_wires_the_production_collaborators_from_settings(
     monkeypatch.setattr(settings.st, "BUILD_MAX_ATTEMPTS", 7)
     monkeypatch.setattr(settings.st, "GRAPH_RECURSION_LIMIT", 11)
     monkeypatch.setattr(settings.st, "WORKSPACE_ROOT", str(tmp_path / "workspace"))
+    monkeypatch.setattr(settings.st, "DB_PATH", ".stigmergy/stigmergy.db")
 
     deps = default_deps()
 
@@ -64,11 +66,13 @@ def test_default_deps_wires_the_production_collaborators_from_settings(
     assert deps.builder is build_builder
     assert deps.judger is build_judger
     assert isinstance(deps.node_factory, GeneralNodeFactory)
-    # The store root is workspace-relative, not the repo-relative default: moving
-    # ``--workspace`` moves the artifacts with the agents' file tools.
-    assert deps.store.root == artifacts_root()
-    assert deps.store.root == (
-        (tmp_path / "workspace").resolve() / ".stigmergy" / "runs"
-    )
+    # The store is the SQLite database under the configured workspace, not a
+    # repo-relative default: moving ``--workspace`` moves the database with the
+    # agents' file tools.
+    assert isinstance(deps.store, SQLiteStore)
+    expected_db = (tmp_path / "workspace").resolve() / ".stigmergy" / "stigmergy.db"
+    assert db_path() == expected_db
+    assert expected_db.is_file()
     assert deps.max_attempts == 7
     assert deps.recursion_limit == 11
+    deps.store.close()

@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from builder import FakeNodeFactory, run_graph
-from builder.nodes import NodeCallable
+from graph.dynamic import FakeNodeFactory, run_graph
+from graph.dynamic.nodes import NodeCallable
 
 
 def _chain(build_manifest, plan):

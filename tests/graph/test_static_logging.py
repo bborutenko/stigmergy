@@ -16,20 +16,39 @@ import pytest
 from langgraph.errors import GraphBubbleUp
 
 from contracts import Plan
-from graph import static as static_module
+from graph.static import state as static_state
 from graph.static import (
     BuildNode,
     ExecuteNode,
     JudgeNode,
     PlanNode,
-    _retry_or_end,
+    _retry_or_finalize,
     _route_after_judge,
     _route_after_node,
 )
-from langgraph.graph import END
-from storage import ArtifactStore
+from storage import SQLiteStore
 
 LOG = "stigmergy.graph.static"
+
+
+@pytest.fixture(autouse=True)
+def _offline_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name, value in {
+        "PLANNER_MODEL": "test/planner",
+        "GENERAL_MODEL": "test/general",
+        "BUILDER_MODEL": "test/builder",
+        "JUDGER_MODEL": "test/judger",
+        "API_PROVIDER": "openrouter",
+        "API_KEY": "offline-test-key",
+    }.items():
+        monkeypatch.setenv(name, value)
+
+
+def _store(run_id: str = "run-x", attempt: int = 1) -> SQLiteStore:
+    store = SQLiteStore(":memory:")
+    store.start_run(run_id, "goal")
+    store.start_attempt(run_id, attempt)
+    return store
 
 
 class _Raising:
@@ -61,7 +80,12 @@ def _error_records(records: list[logging.LogRecord]) -> list[logging.LogRecord]:
 
 
 def test_plan_node_logs_one_exception_with_the_run_context(capture_logs) -> None:
-    node = PlanNode(SimpleNamespace(planner=_Raising(RuntimeError("planner exploded"))))
+    node = PlanNode(
+        SimpleNamespace(
+            planner=_Raising(RuntimeError("planner exploded")),
+            store=_store("run-x", 2),
+        )
+    )
 
     with capture_logs(LOG) as records:
         result = node({"goal": "g", "attempt": 2, "run_id": "run-x"})
@@ -79,10 +103,11 @@ def test_build_node_logs_one_exception_with_the_run_context(
 ) -> None:
     deps = SimpleNamespace(
         builder=_Raising(RuntimeError("builder exploded")),
-        store=ArtifactStore(tmp_path / "runs"),
+        store=_store("run-x", 2),
     )
     node = BuildNode(deps)
     state = {
+        "goal": "build the thing",
         "attempt": 2,
         "run_id": "run-x",
         "plan": sample_plan.model_dump(mode="json"),
@@ -106,7 +131,7 @@ def test_judge_node_logs_one_exception_with_the_run_context(
 ) -> None:
     deps = SimpleNamespace(
         judger=_Raising(RuntimeError("judger exploded")),
-        store=ArtifactStore(tmp_path / "runs"),
+        store=_store("run-x", 2),
     )
     node = JudgeNode(deps)
     state = {
@@ -130,7 +155,9 @@ def test_judge_node_logs_one_exception_with_the_run_context(
 
 
 def test_plan_node_rethrows_graph_bubble_up_without_logging(capture_logs) -> None:
-    node = PlanNode(SimpleNamespace(planner=_Raising(GraphBubbleUp())))
+    node = PlanNode(
+        SimpleNamespace(planner=_Raising(GraphBubbleUp()), store=_store())
+    )
 
     with capture_logs(LOG) as records:
         with pytest.raises(GraphBubbleUp):
@@ -144,10 +171,11 @@ def test_build_node_rethrows_graph_bubble_up_without_logging(
 ) -> None:
     deps = SimpleNamespace(
         builder=_Raising(GraphBubbleUp()),
-        store=ArtifactStore(tmp_path / "runs"),
+        store=_store(),
     )
     node = BuildNode(deps)
     state = {
+        "goal": "build the thing",
         "attempt": 1,
         "run_id": "run-x",
         "plan": sample_plan.model_dump(mode="json"),
@@ -165,7 +193,7 @@ def test_judge_node_rethrows_graph_bubble_up_without_logging(
 ) -> None:
     deps = SimpleNamespace(
         judger=_Raising(GraphBubbleUp()),
-        store=ArtifactStore(tmp_path / "runs"),
+        store=_store(),
     )
     node = JudgeNode(deps)
     state = {
@@ -195,7 +223,7 @@ def test_execute_node_does_not_repeat_the_run_graph_traceback(
     )
     deps = SimpleNamespace(
         node_factory=_RaisingNodeFactory(),
-        store=ArtifactStore(tmp_path / "runs"),
+        store=_store(),
         recursion_limit=10,
     )
     node = ExecuteNode(deps)
@@ -208,7 +236,7 @@ def test_execute_node_does_not_repeat_the_run_graph_traceback(
 
     with (
         capture_logs(LOG) as static_records,
-        capture_logs("stigmergy.builder.run") as run_records,
+        capture_logs("stigmergy.graph.dynamic.run") as run_records,
     ):
         result = node(state)
 
@@ -245,39 +273,39 @@ def test_a_failed_route_logs_exactly_one_retry(capture_logs) -> None:
     assert record.getMessage() == "routing to retry"
 
 
-def test_a_failed_route_at_the_budget_logs_exactly_one_end(capture_logs) -> None:
+def test_a_failed_route_at_the_budget_logs_exactly_one_finalize(capture_logs) -> None:
     state = {"run_id": "run-x", "attempt": 2, "error": "boom"}
 
     with capture_logs(LOG) as records:
-        assert _route_after_node(state, max_attempts=2) == END
+        assert _route_after_node(state, max_attempts=2) == "finalize"
 
     (record,) = records
-    assert record.getMessage() == "routing to END"
+    assert record.getMessage() == "routing to finalize"
 
 
-def test_a_passing_verdict_route_logs_one_end(capture_logs) -> None:
+def test_a_passing_verdict_route_logs_one_finalize(capture_logs) -> None:
     state = {"run_id": "run-x", "attempt": 1, "verdict": {"passed": True}}
 
     with capture_logs(LOG) as records:
-        assert _route_after_judge(state, max_attempts=2) == END
+        assert _route_after_judge(state, max_attempts=2) == "finalize"
 
     (record,) = records
-    assert record.getMessage() == "routing to END"
+    assert record.getMessage() == "routing to finalize"
 
 
-def test_a_failing_verdict_at_the_budget_logs_one_end(capture_logs) -> None:
+def test_a_failing_verdict_at_the_budget_logs_one_finalize(capture_logs) -> None:
     state = {"run_id": "run-x", "attempt": 2, "verdict": {"passed": False}}
 
     with capture_logs(LOG) as records:
-        assert _route_after_judge(state, max_attempts=2) == END
+        assert _route_after_judge(state, max_attempts=2) == "finalize"
 
     (record,) = records
-    assert record.getMessage() == "routing to END"
+    assert record.getMessage() == "routing to finalize"
 
 
-def test_retry_or_end_logs_exactly_one_line(capture_logs) -> None:
+def test_retry_or_finalize_logs_exactly_one_line(capture_logs) -> None:
     with capture_logs(LOG) as records:
-        assert _retry_or_end({"run_id": "run-x", "attempt": 1}, 2) == "retry"
+        assert _retry_or_finalize({"run_id": "run-x", "attempt": 1}, 2) == "retry"
 
     assert [record.getMessage() for record in records] == ["routing to retry"]
 
@@ -300,7 +328,7 @@ def test_a_route_missing_state_run_id_uses_the_configured_thread_id(
     monkeypatch: pytest.MonkeyPatch, capture_logs
 ) -> None:
     monkeypatch.setattr(
-        static_module,
+        static_state,
         "get_config",
         lambda: {"configurable": {"thread_id": "thread-9"}},
     )

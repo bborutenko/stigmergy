@@ -20,13 +20,15 @@ flowchart LR
   subgraph g_events_GraphEvent["events.GraphEvent"]
     n12["GraphEvent (class)"]
   end
-  subgraph g_contracts_serde["contracts.serde"]
-    n13["as_dict()"]
+  subgraph g_storage_store_Store["storage.store.Store"]
+    n13["start_run()"]
+    n14["start_attempt()"]
+    n15["record_attempt_error()"]
+    n16["save_plan()"]
+    n17["set_attempt_status()"]
   end
-  subgraph g_storage_artifacts_ArtifactStore["storage.artifacts.ArtifactStore"]
-    n14["save_plan()"]
-    n15["_write_model()"]
-    n16["attempt_dir()"]
+  subgraph g_contracts_serde["contracts.serde"]
+    n18["as_dict()"]
   end
   n0 --> n2
   n0 --> n7
@@ -35,14 +37,16 @@ flowchart LR
   n8 --> n10
   n8 -.->|later| n11
   n7 --> n12
+  n0 --> n13
+  n0 --> n14
   n0 --> n1
   n1 --> n3
   n3 --> n4
   n1 --> n2
   n1 --> n5
-  n5 --> n13
+  n5 --> n18
+  n0 --> n15
   n0 --> n6
-  n0 --> n14
-  n14 --> n15
-  n15 --> n16
+  n0 --> n16
+  n0 --> n17
   classDef entry fill:#ffe08a,stroke:#b7791f,stroke-width:2px

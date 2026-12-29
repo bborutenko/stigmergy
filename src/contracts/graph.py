@@ -7,58 +7,11 @@ this manifest, which pins the plan by hash.
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
-
-class NodeBudget(BaseModel):
-    """Caps for one node's execution."""
-
-    max_steps: int = Field(
-        ge=1,
-        description="Maximum number of model/tool steps the node may take.",
-    )
-    max_input_tokens: int = Field(
-        ge=1,
-        description="Maximum input tokens the node may spend across the run.",
-    )
-    max_output_tokens: int = Field(
-        ge=1,
-        description="Maximum output tokens the node may spend across the run.",
-    )
-
-
-class NodeManifest(BaseModel):
-    """One node of the compiled dynamic graph."""
-
-    id: str = Field(
-        description="Unique node id, referenced by `RouteManifest.src` and targets."
-    )
-    task_id: str = Field(
-        description="Id of the `Plan` task this node executes."
-    )
-    agent: Literal["general"] = Field(
-        default="general",
-        description="Which agent template fills this node. Only 'general' exists today.",
-    )
-    skills: list[str] = Field(
-        description=(
-            "Tools granted to this node, a subset of the General envelope."
-        )
-    )
-    instructions: str = Field(
-        description="The node's own instructions, appended to the template policy."
-    )
-    output_schema: dict[str, Any] = Field(
-        description=(
-            "JSON Schema of the structured result this node must return: a "
-            "NodeResult subclass, possibly extended with extra fields."
-        )
-    )
-    budget: NodeBudget = Field(
-        description="Caps for this node's execution."
-    )
+from .nodes import NodeBudget, NodeManifest
 
 
 class RouteManifest(BaseModel):

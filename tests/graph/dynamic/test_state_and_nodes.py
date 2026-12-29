@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from builder import (
+from graph.dynamic import (
     FakeNodeFactory,
     GeneralNodeFactory,
     merge_outputs,

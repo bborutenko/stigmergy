@@ -10,10 +10,10 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from builder import FakeNodeFactory, run_graph
-from builder.nodes import NodeCallable
+from graph.dynamic import FakeNodeFactory, run_graph
+from graph.dynamic.nodes import NodeCallable
 
-LOG = "stigmergy.builder.run"
+LOG = "stigmergy.graph.dynamic.run"
 
 
 class _RaisingFactory:

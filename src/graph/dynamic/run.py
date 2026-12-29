@@ -40,8 +40,8 @@ def run_graph(
 ) -> RunReport:
     """Run ``manifest`` once and report what happened.
 
-    ``run_id`` and ``attempt`` identify the artifact directory this run belongs
-    to. ``factory`` supplies each node's callable, ``recursion_limit`` bounds the
+    ``run_id`` and ``attempt`` identify the attempt this run belongs to.
+    ``factory`` supplies each node's callable, ``recursion_limit`` bounds the
     whole run, and ``on_event`` receives the per-node progress events. The
     returned report is total: it is produced for success and failure alike.
     """

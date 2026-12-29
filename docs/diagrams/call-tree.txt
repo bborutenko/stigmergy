@@ -2,58 +2,36 @@
 main.main
 ==============================================================================
 main()  [main]
-    parse_args()  [main]
-    configure_logging()  [config.logging]
-        _remove_owned_handlers()  [config.logging]
-        _file_formatter()  [config.logging]
-        _ContextDefaults  (class)  [config.logging]
-    StigmergyApp.__init__()  [main]
-
-==============================================================================
-main.StigmergyApp.handle_message
-==============================================================================
-StigmergyApp.handle_message()  [main]
-    StigmergyApp._begin_run()  [main]
-    StigmergyApp._run_stream()  [main]
-        StreamWriter.__init__()  [tui.stream]
-        initial_state()  [graph.static]
-        StigmergyApp.agent()  [main]
-            build_default_graph()  [graph.static]
-                build_static_graph()  [graph.static]
-                    ⋯ 8 below
-                default_deps()  [graph.deps]
-                    ⋯ 4 below
-        StigmergyApp._consume_message()  [main]
-            get_field()  [tui.stream]
-            StreamWriter.flush()  [tui.stream]
-                StreamWriter._emit()  [tui.stream]
-            StigmergyApp._announce_tools()  [main]
-                get_field()  [tui.stream]
-                preview()  [tui.stream]
-            message_text()  [tui.stream]
-                get_field()  [tui.stream]
-            StreamWriter.push()  [tui.stream]
-                StreamWriter._emit()  [tui.stream]
-        StigmergyApp._consume_update()  [main]
-            StreamWriter.flush()  [tui.stream]
-                StreamWriter._emit()  [tui.stream]
-            preview()  [tui.stream]
-            message_text()  [tui.stream]
-                get_field()  [tui.stream]
-        StigmergyApp._consume_custom()  [main]
-            StreamWriter.flush()  [tui.stream]
-                StreamWriter._emit()  [tui.stream]
-            ⇢ StigmergyApp._show_progress()  [main]  (passed on, called later)
-                describe_event()  [tui.phases]
-                    ⋯ 2 below
-                is_phase_event()  [tui.phases]
-        StigmergyApp._pending_question()  [main]
-            StigmergyApp.agent()  [main]
-                build_default_graph()  [graph.static]
-                    ⋯ 2 below
-            get_field()  [tui.stream]
-            format_interrupt()  [tui.stream]
-        ⇢ StigmergyApp._run_finished()  [main]  (passed on, called later)
+    run()  [server]
+        run_goal()  [runner]
+            configure_logging()  [config.logging]
+                _remove_owned_handlers()  [config.logging]
+                _file_formatter()  [config.logging]
+                _ContextDefaults  (class)  [config.logging]
+            workspace_root()  [workspace]
+            default_deps()  [graph.deps]
+                StaticDeps  (class)  [graph.deps]
+                GeneralNodeFactory.__call__()  [builder.nodes]
+                    ⋯ 1 below
+                SQLiteStore.__init__()  [storage.sqlite]
+                    ⋯ 1 below
+                db_path()  [workspace]
+                    ⋯ 1 below
+            build_static_graph()  [graph.static]
+                PlanNode.__init__()  [graph.static]
+                BuildNode.__init__()  [graph.static]
+                ExecuteNode.__init__()  [graph.static]
+                JudgeNode.__init__()  [graph.static]
+                RetryNode.__call__()  [graph.static]
+                FinalizeNode.__init__()  [graph.static]
+                ⇢ StaticState  (class)  [graph.static]  (passed on, called later)
+                ⇢ _route_after_node()  [graph.static]  (passed on, called later)
+                ⇢ _route_after_judge()  [graph.static]  (passed on, called later)
+            initial_state()  [graph.static]
+            _result()  [runner]
+                run_id_of()  [graph.static]
+                _load_manifest()  [runner]
+                RunResult  (class)  [contracts.tools]
 
 ==============================================================================
 graph.static.build_static_graph
@@ -64,17 +42,18 @@ build_static_graph()  [graph.static]
     ExecuteNode.__init__()  [graph.static]
     JudgeNode.__init__()  [graph.static]
     RetryNode.__call__()  [graph.static]
+    FinalizeNode.__init__()  [graph.static]
     ⇢ StaticState  (class)  [graph.static]  (passed on, called later)
     ⇢ _route_after_node()  [graph.static]  (passed on, called later)
         _context()  [graph.static]
             run_id_of()  [graph.static]
-        _retry_or_end()  [graph.static]
+        _retry_or_finalize()  [graph.static]
             _context()  [graph.static]
                 run_id_of()  [graph.static]
     ⇢ _route_after_judge()  [graph.static]  (passed on, called later)
         _context()  [graph.static]
             run_id_of()  [graph.static]
-        _retry_or_end()  [graph.static]
+        _retry_or_finalize()  [graph.static]
             _context()  [graph.static]
                 run_id_of()  [graph.static]
 
@@ -90,17 +69,18 @@ PlanNode.__call__()  [graph.static]
             ⇢ event()  [events]  (passed on, called later)
                 GraphEvent  (class)  [events]
         GraphEvent  (class)  [events]
+    Store.start_run()  [storage.store]
+    Store.start_attempt()  [storage.store]
     PlanNode._plan()  [graph.static]
         _plan_prompt()  [graph.static]
             _feedback()  [graph.static]
         run_id_of()  [graph.static]
         _structured()  [graph.static]
             as_dict()  [contracts.serde]
+    Store.record_attempt_error()  [storage.store]
     _short()  [graph.static]
-    ArtifactStore.save_plan()  [storage.artifacts]
-        ArtifactStore._write_model()  [storage.artifacts]
-            ArtifactStore.attempt_dir()  [storage.artifacts]
-                _validate_run_id()  [storage.artifacts]
+    Store.save_plan()  [storage.store]
+    Store.set_attempt_status()  [storage.store]
 
 ==============================================================================
 graph.static.BuildNode.__call__
@@ -114,7 +94,12 @@ BuildNode.__call__()  [graph.static]
             ⇢ event()  [events]  (passed on, called later)
                 GraphEvent  (class)  [events]
         GraphEvent  (class)  [events]
+    Store.get_attempt()  [storage.store]
+    Store.start_run()  [storage.store]
+    Store.start_attempt()  [storage.store]
+    Store.save_plan()  [storage.store]
     BuildSession.__init__()  [builder.session]
+    _feedback()  [graph.static]
     _build_prompt()  [graph.static]
     _failure()  [graph.static]
         BuildSession.fail()  [builder.session]
@@ -128,18 +113,13 @@ BuildNode.__call__()  [graph.static]
                     ⋯ 5 below
             BuildFailure  (class)  [contracts.build]
             _detail()  [builder.session]
-            ArtifactStore.save_failure()  [storage.artifacts]
-                ArtifactStore._write_model()  [storage.artifacts]
-                    ⋯ 1 below
+            Store.save_failure()  [storage.store]
+            Store.save_checks()  [storage.store]
         BuildFailure  (class)  [contracts.build]
-        ArtifactStore.save_failure()  [storage.artifacts]
-            ArtifactStore._write_model()  [storage.artifacts]
-                ArtifactStore.attempt_dir()  [storage.artifacts]
-                    ⋯ 1 below
+        Store.save_failure()  [storage.store]
+    Store.set_attempt_status()  [storage.store]
     _short()  [graph.static]
-    ArtifactStore.load_manifest()  [storage.artifacts]
-        ArtifactStore.attempt_dir()  [storage.artifacts]
-            _validate_run_id()  [storage.artifacts]
+    Store.load_manifest()  [storage.store]
 
 ==============================================================================
 graph.static.ExecuteNode.__call__
@@ -170,10 +150,8 @@ ExecuteNode.__call__()  [graph.static]
         _completed_summary()  [builder.run]
     sink()  [events]
         _writer()  [events]
-    ArtifactStore.save_report()  [storage.artifacts]
-        ArtifactStore._write_model()  [storage.artifacts]
-            ArtifactStore.attempt_dir()  [storage.artifacts]
-                _validate_run_id()  [storage.artifacts]
+    Store.save_report()  [storage.store]
+    Store.set_attempt_status()  [storage.store]
     _short()  [graph.static]
 
 ==============================================================================
@@ -192,11 +170,10 @@ JudgeNode.__call__()  [graph.static]
     _judge_prompt()  [graph.static]
     _structured()  [graph.static]
         as_dict()  [contracts.serde]
+    Store.record_attempt_error()  [storage.store]
     _short()  [graph.static]
-    ArtifactStore.save_verdict()  [storage.artifacts]
-        ArtifactStore._write_model()  [storage.artifacts]
-            ArtifactStore.attempt_dir()  [storage.artifacts]
-                _validate_run_id()  [storage.artifacts]
+    Store.save_verdict()  [storage.store]
+    Store.set_attempt_status()  [storage.store]
 
 ==============================================================================
 builder.session.BuildSession.check
@@ -206,8 +183,6 @@ BuildSession.check()  [builder.session]
         SessionStateError  (class)  [builder.session]
     BuildSession._run()  [builder.session]
         BuildSession._workspace()  [builder.session]
-            ArtifactStore.attempt_dir()  [storage.artifacts]
-                _validate_run_id()  [storage.artifacts]
         run_ladder()  [builder.checks]
             check_source()  [builder.checks]
                 _source_diagnostics()  [builder.checks]

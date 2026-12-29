@@ -6,14 +6,14 @@ from typing import Any
 
 import pytest
 
-from builder import (
+from graph.dynamic import (
     FakeNodeFactory,
     RoutingError,
     check_dry_run,
     compile_manifest,
     initial_state,
 )
-from builder.compiler import NodeStep, route_pending
+from graph.dynamic.compiler import NodeStep, route_pending
 from workflow import END
 
 

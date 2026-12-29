@@ -11,10 +11,10 @@ from __future__ import annotations
 from .build import BuildFailure, FailureReason
 from .diagnostics import CheckResult, Diagnostic, Rung
 from .envelope import GENERAL_ENVELOPE
-from .graph import GraphManifest, NodeBudget, NodeManifest, RouteManifest
+from .graph import GraphManifest, RouteManifest
+from .nodes import NodeBudget, NodeManifest, NodeResult
 from .plans import Plan, Task
-from .results import NodeResult
-from .run import RunReport
+from .run import RunReport, RunResult, RunStatus
 from .serde import as_dict
 from .verdict import (
     Discrepancy,
@@ -41,6 +41,8 @@ __all__ = [
     "RouteManifest",
     "Rung",
     "RunReport",
+    "RunResult",
+    "RunStatus",
     "Task",
     "TaskStatus",
     "TaskVerdict",

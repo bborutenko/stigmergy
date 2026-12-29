@@ -41,10 +41,9 @@ flowchart LR
   subgraph g_contracts_run_RunReport["contracts.run.RunReport"]
     n21["RunReport (class)"]
   end
-  subgraph g_storage_artifacts_ArtifactStore["storage.artifacts.ArtifactStore"]
+  subgraph g_storage_store_Store["storage.store.Store"]
     n22["save_report()"]
-    n23["_write_model()"]
-    n24["attempt_dir()"]
+    n23["set_attempt_status()"]
   end
   n0 --> n1
   n0 --> n3
@@ -69,7 +68,6 @@ flowchart LR
   n0 --> n8
   n8 --> n6
   n0 --> n22
-  n22 --> n23
-  n23 --> n24
+  n0 --> n23
   n0 --> n2
   classDef entry fill:#ffe08a,stroke:#b7791f,stroke-width:2px

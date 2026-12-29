@@ -4,7 +4,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from builder import FakeNodeFactory, MAX_SOURCE_CHARS, check_source, run_ladder
+from graph.dynamic import (
+    MAX_SOURCE_CHARS,
+    FakeNodeFactory,
+    check_source,
+    run_ladder,
+)
 from contracts import Plan, Rung
 
 VALID_SOURCE = """\
