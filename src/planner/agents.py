@@ -13,7 +13,6 @@ from config.settings import st
 from tools import fetch_url, run_query, search
 from workspace import workspace_backend
 from contracts import Plan
-from planner.tools import ask_human
 
 from . import prompts as pr
 
@@ -42,7 +41,7 @@ memory = MemorySaver()
 planner = create_deep_agent(
     model=init_chat_model(st.planner_model, api_key=st.API_KEY),
     system_prompt=pr.SYSTEM_PROMPT,
-    tools=[search, fetch_url, run_query, ask_human],
+    tools=[search, fetch_url, run_query],
     response_format=ToolStrategy(Plan),
     checkpointer=memory,
     # Without a backend the file tools work on agent state, not the real folder.

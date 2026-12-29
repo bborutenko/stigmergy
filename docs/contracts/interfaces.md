@@ -4,10 +4,10 @@
 exchange, the tool signatures they call, the static-graph contract, and the SQLite schema.
 Internal helpers belong in the relevant `components/*.md`.
 
-**Status:** `Plan`/`Task`, the dynamic-graph contracts, the BuildFailure record, the
-Builder tools and the Judger `Verdict` are **implemented** (`src/contracts/`,
-`src/workflow/`, `src/builder/`, `src/judger/`). `RunReport`, the static-graph contract
-and the SQLite schema are **(planned)** and labelled as such.
+**Status:** `Plan`/`Task`, the dynamic-graph contracts, `RunReport`, the BuildFailure
+record, the Builder and Judger tools, the `Verdict`, the static graph and the SQLite
+schema are **implemented** (`src/contracts/`, `src/workflow/`, `src/builder/`,
+`src/judger/`, `src/graph/`, `src/storage/`). Budget enforcement remains **(planned)**.
 
 > **Reference conventions.** Types are given as Python/Pydantic-shaped schemas; JSON
 > examples are illustrative. Status/field names are exact and are reused by the component
@@ -17,8 +17,9 @@ and the SQLite schema are **(planned)** and labelled as such.
 
 ## 1. Conventions
 
-- All artifacts are **Pydantic models** at the boundary and **JSON** on the wire and in
-  SQLite (`*_json` columns).
+- Pydantic records are **JSON** on the wire and in SQLite (`*_json` columns). Artifact
+  content is stored in the `artifacts.content` BLOB; the canonical JSON files are also
+  mirrored there.
 - Ids: `run_id` is a `uuid4` string; `task_key` is the string task id from the `Plan`;
   `attempt` is a 1-based integer incremented on every static-graph loop.
 - Timestamps are ISO-8601 UTC strings.
@@ -216,34 +217,49 @@ Error codes are a stable `ErrorCode` enum (`E_ENTRYPOINT`, `E_TASK_UNKNOWN`,
 
 ---
 
-## 4. `RunReport` (dynamic graph → Judger) — **planned**
+## 4. `RunReport` (dynamic graph → Judger) — **implemented**
 
-Not implemented: there is no dynamic-graph execution yet, so nothing produces a
-`RunReport`.
+Model in `src/contracts/run.py`.
 
 ```python
 class RunReport(BaseModel):
     run_id: str
+    attempt: int                    # >= 1
     outcome: Literal["completed", "failed"]
     summary: str
-    per_task: list[TaskOutcome]
-    metrics: RunMetrics
-    artifacts: list[str]            # paths relative to the run root
-
-class TaskOutcome(BaseModel):
-    task_id: str
-    status: Literal["done", "failed", "not_attempted"]
-    evidence: str                   # what proves it (test output, diff, file path)
-
-class RunMetrics(BaseModel):
-    steps_used: int
-    input_tokens_used: int
-    output_tokens_used: int
+    trace: list[str] = []           # dynamic node ids in execution order
+    node_outputs: dict[str, dict[str, Any]] = {}  # per-node structured results
 ```
 
-When dynamic-graph execution exists, `RunReport` will be produced by the graph's final
-node and persisted to `runs_report`. The Judger will read it and re-check each entry
-against the persisted tasks.
+`run_graph` returns a report for success and failure alike: a routing error, spent
+recursion limit or node exception becomes `outcome="failed"` with the error in `summary`.
+The static graph persists it to `run_reports` and the Judger reads it alongside the
+persisted plan and artifacts.
+
+### `RunResult` (MCP boundary) — **implemented**
+
+`src/contracts/tools.py`; returned by the MCP `run` and `run_from_plan` tools.
+
+```python
+RunStatus = Literal["passed", "not_passed", "failed"]
+
+class RunResult(BaseModel):
+    run_id: str
+    attempt: int
+    status: RunStatus
+    passed: bool
+    summary: str
+    error: str = ""
+    plan: Plan | None
+    manifest: GraphManifest | None
+    failure: BuildFailure | None
+    report: RunReport | None
+    verdict: Verdict | None
+    artifacts: list[str]            # names recorded in the store for the last attempt, sorted
+```
+
+`RunResult` is assembled from the last attempt's stored records. `artifacts` is a list
+of names only; there is no directory field and no files are written to disk for it.
 
 ---
 
@@ -264,8 +280,9 @@ def accept_graph() -> str: ...              # persist source, manifest and check
 def report_build_failure(reason: str) -> str: ...  # record a BuildFailure
 ```
 
-`run_graph` is **not** available: executing a compiled manifest is deferred. The dry run
-uses deterministic scripted results (`FakeNodeFactory`), never a real provider.
+`run_graph` (`src/builder/run.py`) executes a compiled manifest in the execute phase.
+The Builder's `dry_run` rung uses deterministic scripted results (`FakeNodeFactory`),
+never a real provider; the static graph's execute phase uses the real factory.
 
 ### Judger tools (implemented)
 
@@ -274,21 +291,33 @@ Each returns a JSON string and never raises into the agent loop.
 
 ```python
 def read_plan() -> str: ...                 # the Plan as pretty JSON
-def list_artifacts() -> str: ...            # {"directory", "files"} for the attempt
-def read_artifact(name: str) -> str: ...    # {"content", "truncated", "total_chars"}; bare names only
+def list_artifacts() -> str: ...            # {"ok": true, "files": [...]} — names from SQLite
+def read_artifact(name: str) -> str: ...    # content + truncation metadata; bare names only
 def check_coverage(verdict_json: str) -> str: ...  # {"complete", "errors"} for a draft Verdict
 ```
 
-`read_artifact` rejects absolute paths, path separators and `..`, and truncates content at
-20000 characters. The agent also gets `search` and `run_query`; `fetch_url` and
-`ask_human` are not in its set.
+Artifacts are read from the SQLite `artifacts` table for `(run_id, attempt)`; no
+directory is involved. Return shapes:
+
+- `list_artifacts`: `{"ok": true, "files": [...]}` — artifact names sorted ascending.
+- `read_artifact`: success is
+  `{"ok": true, "name": str, "content": str, "truncated": bool, "total_chars": int}`.
+  Content is UTF-8 decoded (invalid bytes replaced) and truncated to 20,000 characters.
+  Errors are `{"ok": false, "error": code, "detail": str, ...}` with
+  `invalid_artifact_name` (empty, absolute, path separator, `.`/`..` or NUL) or
+  `artifact_not_found` (adds `"available": [...]`).
+
+The agent also gets `search` and `run_query` (the Judger's implementation is
+`judger_run_query`, exposed under the model-facing name `run_query`); `fetch_url` and
+`ask_human` are not in its set. This is the only agent whose `run_query` can read the
+project store.
 
 ### Planner tools (implemented)
 
 ```python
 def search(query: str, directory: str = ".") -> str: ...
 def fetch_url(url: str) -> str: ...
-def run_query(db_path: str, sql: str) -> str: ...
+def run_query(db_path: str, sql: str) -> str: ...  # read-only SQLite; workspace DBs only
 def ask_human(question: str) -> str:   # langgraph interrupt
     ...
 ```
@@ -296,6 +325,20 @@ def ask_human(question: str) -> str:   # langgraph interrupt
 Plus the deepagents built-ins `ls`, `read_file`, `write_file`, `edit_file`, `glob`,
 `grep` (with `delete`, `execute` and the general-purpose subagent excluded by the
 `HarnessProfile`).
+
+The shared `run_query` is a read-only SQLite tool for **application/workspace SQLite
+files only**. It refuses the project store (`.stigmergy/stigmergy.db` or the `DB_PATH`
+override) with `ERROR: the stigmergy database is available only to the Judger.`
+
+Only the Judger can read the project store. It receives `judger_run_query`
+(`src/tools.py`), exposed to the model under the same name `run_query`, which allows
+read-only queries against the project store as well as workspace SQLite files. The
+canonical schema/path guide is `DATABASE_GUIDE` (`src/storage/description.py`), appended
+to the Judger system prompt only. Schema changes must update
+`src/storage/description.py` so the guide stays in sync. The harness persists each
+agent's structured result (plan and tasks, builder source/checks/manifest/failure,
+`RunReport` including `node_outputs`, `Verdict`); agents do not write to the store and
+only the Judger queries stored run history.
 
 ---
 
@@ -336,133 +379,219 @@ Validation (pydantic; `ToolStrategy(Verdict)` feeds a rejected verdict back to t
 `JudgerSession.coverage_errors(verdict)` additionally checks that every plan task id
 appears and no unknown id does; the `check_coverage` tool exposes it.
 
-- `passed = true` → the static graph ends with the run's result as the final result.
-- `passed = false` → the verdict is fed back into `planner_builder`, `attempt += 1`.
+- `passed = true` → the static graph finalizes the run as `completed`.
+- `passed = false` → the verdict is kept as feedback for the next attempt; the graph
+  retries from its start phase (`attempt += 1`) while under `BUILD_MAX_ATTEMPTS`, else
+  finalizes the run as `failed`.
 
 ---
 
-## 7. SQLite schema (planned)
+## 7. SQLite schema — **implemented**
 
-**Planned.** No SQLite store exists. Build attempts currently write files through
-`src/storage/artifacts.py`:
-
-```text
-.stigmergy/runs/<run_id>/attempt_<n>/
-  plan.json            # the Plan the attempt was built from
-  graph.py             # the authored source
-  checks.json          # every CheckResult, in order
-  manifest.json        # the accepted GraphManifest
-  build_failure.json   # present only when the attempt failed
-  workspace/           # the sandbox working directory for the attempt
-```
-
-There is no `graph_specs` table and no `GraphSpec`: the compiled artifact is
-`manifest.json`. `ArtifactStore` is the seam a SQLite store would replace.
+Implemented in `src/storage/sqlite.py` as `SQLiteStore` behind the `Store` protocol
+(`src/storage/store.py`). The database path is `DB_PATH` (default
+`.stigmergy/stigmergy.db`, relative paths resolved under `workspace_root()`).
+`SCHEMA_VERSION = 1` is recorded in `PRAGMA user_version`; opening a database with a
+newer version raises `StorageError`. `PRAGMA foreign_keys = ON` enforces the cascades
+below; file databases also use WAL, `busy_timeout = 5000` and `synchronous = NORMAL`.
+There is no `graph_specs` table and no `GraphSpec`.
 
 ```sql
 CREATE TABLE runs (
-  run_id      TEXT PRIMARY KEY,
-  goal        TEXT NOT NULL,
-  status      TEXT NOT NULL DEFAULT 'running',   -- running|passed|failed|budget_exceeded
-  reason      TEXT,
-  created_at  TEXT NOT NULL,
+  run_id     TEXT PRIMARY KEY,
+  goal       TEXT NOT NULL,
+  status     TEXT NOT NULL DEFAULT 'running'
+             CHECK (status IN ('running', 'completed', 'failed')),
+  reason     TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
   finished_at TEXT
 );
 
+CREATE TABLE attempts (
+  run_id      TEXT NOT NULL,
+  attempt     INTEGER NOT NULL CHECK (attempt >= 1),
+  status      TEXT NOT NULL DEFAULT 'running'
+              CHECK (status IN ('running','planned','built','build_failed',
+                                'executed','passed','rejected','failed')),
+  reason      TEXT NOT NULL DEFAULT '',
+  started_at  TEXT NOT NULL,
+  finished_at TEXT,
+  PRIMARY KEY (run_id, attempt),
+  FOREIGN KEY (run_id) REFERENCES runs(run_id) ON DELETE CASCADE
+);
+
 CREATE TABLE plans (
-  plan_id          TEXT PRIMARY KEY,
-  run_id           TEXT NOT NULL REFERENCES runs(run_id),
-  attempt          INTEGER NOT NULL,
-  description_json TEXT NOT NULL,
-  sequence_json    TEXT NOT NULL,
-  created_at       TEXT NOT NULL
+  plan_id       INTEGER PRIMARY KEY AUTOINCREMENT,
+  run_id        TEXT NOT NULL,
+  attempt       INTEGER NOT NULL,
+  description   TEXT NOT NULL,
+  sequence_json TEXT NOT NULL,
+  created_at    TEXT NOT NULL,
+  UNIQUE (run_id, attempt),
+  FOREIGN KEY (run_id, attempt) REFERENCES attempts(run_id, attempt) ON DELETE CASCADE
 );
 
 CREATE TABLE tasks (
-  task_id            TEXT PRIMARY KEY,
-  run_id             TEXT NOT NULL REFERENCES runs(run_id),
-  plan_id            TEXT NOT NULL REFERENCES plans(plan_id),
-  task_key           TEXT NOT NULL,               -- Plan task id, e.g. "1"
-  description        TEXT NOT NULL,
-  relevant_files_json TEXT NOT NULL DEFAULT '[]',
-  tools_json         TEXT NOT NULL DEFAULT '[]',
-  status             TEXT NOT NULL DEFAULT 'pending', -- pending|done|failed
-  created_at         TEXT NOT NULL,
-  UNIQUE (run_id, task_key)
+  task_id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  plan_id             INTEGER NOT NULL,
+  task_key            TEXT NOT NULL,               -- Plan task id, e.g. "1"
+  position            INTEGER NOT NULL,
+  description         TEXT NOT NULL,
+  relevant_files_json TEXT NOT NULL,
+  tools_json          TEXT NOT NULL,
+  status              TEXT CHECK (status IN ('done', 'incomplete', 'failed')),
+  UNIQUE (plan_id, task_key),
+  FOREIGN KEY (plan_id) REFERENCES plans(plan_id) ON DELETE CASCADE
+);
+
+CREATE TABLE graph_sources (
+  run_id     TEXT NOT NULL,
+  attempt    INTEGER NOT NULL,
+  source     TEXT NOT NULL,
+  sha256     TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (run_id, attempt),
+  FOREIGN KEY (run_id, attempt) REFERENCES attempts(run_id, attempt) ON DELETE CASCADE
+);
+
+CREATE TABLE check_results (
+  check_id     INTEGER PRIMARY KEY AUTOINCREMENT,
+  run_id       TEXT NOT NULL,
+  attempt      INTEGER NOT NULL,
+  seq          INTEGER NOT NULL,
+  rung         TEXT NOT NULL,
+  ok           INTEGER NOT NULL CHECK (ok IN (0, 1)),
+  payload_json TEXT NOT NULL,
+  created_at   TEXT NOT NULL,
+  UNIQUE (run_id, attempt, seq),
+  FOREIGN KEY (run_id, attempt) REFERENCES attempts(run_id, attempt) ON DELETE CASCADE
 );
 
 CREATE TABLE graph_manifests (
-  manifest_id   TEXT PRIMARY KEY,
-  run_id        TEXT NOT NULL REFERENCES runs(run_id),
-  attempt       INTEGER NOT NULL,
-  manifest_json TEXT NOT NULL,
-  created_at    TEXT NOT NULL
+  manifest_id     INTEGER PRIMARY KEY AUTOINCREMENT,
+  run_id          TEXT NOT NULL,
+  attempt         INTEGER NOT NULL,
+  manifest_json   TEXT NOT NULL,
+  manifest_sha256 TEXT NOT NULL,
+  created_at      TEXT NOT NULL,
+  UNIQUE (run_id, attempt),
+  FOREIGN KEY (run_id, attempt) REFERENCES attempts(run_id, attempt) ON DELETE CASCADE
 );
 
-CREATE TABLE runs_report (
-  report_id          TEXT PRIMARY KEY,
-  run_id             TEXT NOT NULL REFERENCES runs(run_id),
-  report_json        TEXT NOT NULL,
-  steps_used         INTEGER NOT NULL,
-  input_tokens_used  INTEGER NOT NULL,
-  output_tokens_used INTEGER NOT NULL,
-  created_at         TEXT NOT NULL
+CREATE TABLE build_failures (
+  failure_id   INTEGER PRIMARY KEY AUTOINCREMENT,
+  run_id       TEXT NOT NULL,
+  attempt      INTEGER NOT NULL,
+  reason       TEXT NOT NULL,
+  failure_json TEXT NOT NULL,
+  created_at   TEXT NOT NULL,
+  UNIQUE (run_id, attempt),
+  FOREIGN KEY (run_id, attempt) REFERENCES attempts(run_id, attempt) ON DELETE CASCADE
+);
+
+CREATE TABLE run_reports (
+  report_id   INTEGER PRIMARY KEY AUTOINCREMENT,
+  run_id      TEXT NOT NULL,
+  attempt     INTEGER NOT NULL,
+  outcome     TEXT NOT NULL,
+  summary     TEXT NOT NULL,
+  report_json TEXT NOT NULL,
+  created_at  TEXT NOT NULL,
+  UNIQUE (run_id, attempt),
+  FOREIGN KEY (run_id, attempt) REFERENCES attempts(run_id, attempt) ON DELETE CASCADE
 );
 
 CREATE TABLE verdicts (
-  verdict_id        TEXT PRIMARY KEY,
-  run_id            TEXT NOT NULL REFERENCES runs(run_id),
-  attempt           INTEGER NOT NULL,
-  passed            INTEGER NOT NULL,
-  discrepancies_json TEXT NOT NULL DEFAULT '[]',
-  summary           TEXT NOT NULL,
-  created_at        TEXT NOT NULL
+  verdict_id  INTEGER PRIMARY KEY AUTOINCREMENT,
+  run_id      TEXT NOT NULL,
+  attempt     INTEGER NOT NULL,
+  passed      INTEGER NOT NULL CHECK (passed IN (0, 1)),
+  summary     TEXT NOT NULL,
+  verdict_json TEXT NOT NULL,
+  created_at  TEXT NOT NULL,
+  UNIQUE (run_id, attempt),
+  FOREIGN KEY (run_id, attempt) REFERENCES attempts(run_id, attempt) ON DELETE CASCADE
 );
 
 CREATE TABLE artifacts (
-  artifact_id TEXT PRIMARY KEY,
-  run_id      TEXT NOT NULL REFERENCES runs(run_id),
-  path        TEXT NOT NULL,                      -- relative to the run root
-  kind        TEXT NOT NULL,
-  created_at  TEXT NOT NULL
+  artifact_id INTEGER PRIMARY KEY AUTOINCREMENT,
+  run_id      TEXT NOT NULL,
+  attempt     INTEGER NOT NULL,
+  name        TEXT NOT NULL,
+  kind        TEXT NOT NULL DEFAULT 'file',
+  media_type  TEXT NOT NULL DEFAULT 'application/octet-stream',
+  content     BLOB NOT NULL,
+  sha256      TEXT NOT NULL,
+  size_bytes  INTEGER NOT NULL CHECK (size_bytes >= 0),
+  created_at  TEXT NOT NULL,
+  UNIQUE (run_id, attempt, name),
+  FOREIGN KEY (run_id, attempt) REFERENCES attempts(run_id, attempt) ON DELETE CASCADE
 );
 ```
+
+Key points:
+
+- Every per-attempt record is keyed `(run_id, attempt)`; `attempt` is 1-based.
+- `tasks.status` stays `NULL` until a saved `Verdict` sets `done` / `incomplete` /
+  `failed`.
+- Saves are idempotent upserts. `save_plan` replaces the plan's task rows;
+  `save_checks` replaces the attempt's check rows. Each `save_*` for a canonical
+  record also mirrors its JSON (or source) into `artifacts`.
+- Artifact names are bare filenames; the seven canonical names (`plan.json`,
+  `graph.py`, `checks.json`, `manifest.json`, `build_failure.json`, `report.json`,
+  `verdict.json`) are rejected by `save_artifact`.
 
 See `components/storage.md` for lifecycle and status transitions.
 
 ---
 
-## 8. Static-graph contract — **planned**
+## 8. Static-graph contract — **implemented**
 
-Not implemented. There is no static orchestrating graph yet.
-
-The static graph is one LangGraph with two nodes and one loop edge:
+`src/graph/static.py` builds one LangGraph from injected collaborators
+(`StaticDeps`). `build_static_graph(start_phase="plan" | "build")` selects the entry
+phase; `run_goal` starts at `plan`, `run_from_plan` starts at `build`.
 
 ```text
-entry: planner_builder
-planner_builder ──▶ judger
-judger ──(Verdict.passed == true)──▶ END
-judger ──(Verdict.passed == false)─▶ planner_builder   (attempt += 1)
+entry: plan (or build)
+plan ──▶ build ──▶ execute ──▶ judge
+  │        │                    │
+  └────────┴────▶ retry ◀───────┘   (on error or failed verdict, attempt < BUILD_MAX_ATTEMPTS)
+                │
+                ▼
+             finalize ──▶ END
 
-terminal errors (not routed to judger):
-  planner failed / builder failed / budget_exceeded → END with runs.status=failed
+judge ──(passed)──▶ finalize
 ```
 
-State carried between the nodes (shape, not final field names):
+- `plan` calls `start_run`/`start_attempt` before planning and saves the plan.
+- `build` creates the run/attempt if absent (build-start), saves the plan, runs the
+  Builder against an ephemeral temporary workspace, and persists source, manifest
+  and checks on acceptance.
+- `execute` runs `run_graph`, saves the `RunReport`, and sets the attempt status.
+- `judge` saves the `Verdict` and sets the attempt status.
+- `retry` increments `attempt` and returns to the entry phase; the prior error or
+  verdict remains in state as feedback.
+- `finalize` runs on every terminal branch: `finish_attempt` then `finish_run`.
+
+State carried between nodes (`StaticState`, all keys optional except as seeded):
 
 ```python
-class StaticState(TypedDict):
-    run_id: str
+class StaticState(TypedDict, total=False):
     goal: str
+    context: str
     attempt: int
-    plan: Plan | None
-    graph_manifest: GraphManifest | None
-    run_report: RunReport | None
-    verdict: Verdict | None
+    run_id: str
+    plan: dict
+    manifest: dict
+    report: dict
+    verdict: dict
+    error: str
 ```
 
-`judger` consumes `run_report` + the persisted tasks; `planner_builder` consumes `goal`
-and (on loop) `verdict`.
+The graph is compiled without a checkpointer. `run_id` is taken from a configured
+thread id when supplied, otherwise minted once by `initial_state` /
+`initial_state_from_plan` and held stable across retries.
 
 ---
 
@@ -475,17 +604,21 @@ and (on loop) `verdict`.
   writes `graph.py`, so it is expected to be a stronger model.
 - **Judger model:** `st.judger_model = f"{st.API_PROVIDER}:{st.JUDGER_MODEL}"`.
 - **Provider:** `API_PROVIDER`; model ids are `<provider>:<model>`.
-- **Settings:** `src/settings.py` (`pydantic-settings`, `.env` at the repo root).
+- **Settings:** `src/config/settings.py` (`pydantic-settings`, `.env` at the repo root).
   `PLANNER_MODEL`, `GENERAL_MODEL`, `BUILDER_MODEL`, `JUDGER_MODEL`, `API_PROVIDER` and
-  `API_KEY` are required. Build settings: `BUILD_MAX_REPAIRS=5`, `BUILD_MAX_ATTEMPTS=3`
-  (read but not yet consumed — the static graph is planned), `SANDBOX_TIMEOUT_S=20.0`.
-- **Checkpointer:** `MemorySaver`; any graph invocation needs
-  `config={"configurable": {"thread_id": ...}}`.
-- **Planner tool set:** built-ins + `search`, `fetch_url`, `run_query`, `ask_human`.
+  `API_KEY` are required. Build settings: `BUILD_MAX_REPAIRS=5`,
+  `BUILD_MAX_ATTEMPTS=3` (the per-run attempt cap in the static graph),
+  `SANDBOX_TIMEOUT_S=20.0`, `GRAPH_RECURSION_LIMIT=30`. Storage: `DB_PATH` (default
+  `.stigmergy/stigmergy.db`), `WORKSPACE_ROOT` (default current directory).
+- **Checkpointer:** `MemorySaver` on the agent graphs; the static graph is compiled
+  without a checkpointer.
+- **Planner tool set:** built-ins + `search`, `fetch_url`, `run_query` (workspace SQLite
+  only; refuses the project store), `ask_human`.
 - **Builder tool set:** the seven tools in §5; deepagents' filesystem tools remain for
   reading the project.
-- **Judger tool set:** the four tools in §5 plus `search` and `run_query`; its
-  `ToolStrategy(Verdict)` makes the final answer the typed verdict.
+- **Judger tool set:** the four tools in §5 plus `search` and `run_query`
+  (`judger_run_query`, exposed as `run_query`; the only one allowed to read the project
+  store); its `ToolStrategy(Verdict)` makes the final answer the typed verdict.
 
 ---
 

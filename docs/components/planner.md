@@ -3,10 +3,10 @@
 > Path: **`src/planner/`** · Python 3.14 · deepagents (LangChain / LangGraph) ·
 > OpenRouter · static-graph node `planner_builder` (role A)
 
-**Status:** the Planner agent itself is **implemented** (`src/planner/agents.py`,
-`src/planner/prompts.py`, `src/planner/tools.py`), including
-its **structured `Plan` output**. The **SQLite persistence** described below is
-**(planned)**.
+**Status:** the Planner agent is **implemented** (`src/planner/agents.py`,
+`src/planner/prompts.py`, `src/planner/tools.py`), including its **structured `Plan`
+output**. The static graph persists the plan and its tasks to **SQLite** (`plans` and
+`tasks` tables) through the `Store` protocol.
 
 ---
 
@@ -45,12 +45,18 @@ The Planner sees this tool set (after `deepagents`'s built-ins are trimmed by th
 | `write_file`, `edit_file` | deepagents built-in | present but **not used** by the planning policy |
 | `search` | `src/tools.py` (shared) | keyword search over local documents |
 | `fetch_url` | `src/tools.py` (shared) | fetch a web page or raw remote file |
-| `run_query` | `src/tools.py` (shared) | read-only SQL over a local SQLite DB |
+| `run_query` | `src/tools.py` (shared) | read-only SQL over an application/workspace SQLite DB (refuses the project store) |
 | `ask_human` | `src/planner/tools.py` | pause the graph (`interrupt()`) to ask a clarifying question |
 
 Tool **usage policy** (not a tool list) lives in the system prompt: `grep`/`search` for
 content, `read_file` for files, `fetch_url` for external docs, `run_query` for structured
 data; plan only from materials actually read; use `ask_human` sparingly.
+
+`run_query` reads application/workspace SQLite files read-only; it refuses the project
+store (`.stigmergy/stigmergy.db`, or the `DB_PATH` override) with
+`ERROR: the stigmergy database is available only to the Judger.` The schema/path guide
+`DATABASE_GUIDE` (`src/storage/description.py`) is not appended to the Planner system
+prompt. The static graph, not the Planner, persists the structured `Plan` to SQLite.
 
 ---
 
@@ -92,10 +98,11 @@ ids; `ToolStrategy` feeds that validation error back to the model so it can fix 
 
 ## Persistence
 
-Before the Builder runs, every `Task` from the plan is written to the **SQLite** store
-(`tasks` table) with its full description and relevant documents, keyed by `run_id` and
-task `id`. The Judger later reads exactly these rows — it validates against the
-*persisted* plan, not against anything the Builder reports about it.
+Before the Builder runs, the static graph writes the `Plan` to the **SQLite** store
+(`plans` table) and every `Task` from the plan to `tasks`, with its full description and
+relevant documents, keyed by `run_id`, `attempt` and task `id`. The Judger later reads
+exactly these rows — it validates against the *persisted* plan, not against anything the
+Builder reports about it.
 
 See `components/storage.md` for the schema.
 
@@ -138,14 +145,17 @@ docstring crashes the `@tool` decorator, so every tool keeps one.
 - `planner_agent` built on `deepagents` with an explicit OpenRouter model
   (`init_chat_model(st.planner_model, api_key=st.API_KEY)`), `MemorySaver` checkpointer,
   `TodoListMiddleware`, and the trimmed `HarnessProfile`.
-- Custom tools `search`, `fetch_url`, `run_query` (shared from `src/tools.py`) and the
-  planner-only `ask_human`.
+- Custom tools `search`, `fetch_url`, `run_query` (shared from `src/tools.py`; workspace
+  SQLite only, the project store is refused) and the planner-only `ask_human`.
 - Structured `Plan` output (`src/contracts/plans.py`) emitted through
   `ToolStrategy(Plan)`, with `sequence` validation.
 
+**Implemented**
+
+- SQLite persistence of tasks and plans (via the static graph's `PlanNode` and `Store`).
+
 **Planned**
 
-- SQLite persistence of tasks and plans.
 - Acceptance of a `Verdict` as input on loop-back.
 - The Builder consuming the typed `Plan` object directly.
 

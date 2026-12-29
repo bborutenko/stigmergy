@@ -65,7 +65,7 @@ def build_general_agent(
         model=init_chat_model(st.general_model, api_key=st.API_KEY),
         system_prompt=system_prompt,
         # The filesystem tools come from deepagents; these three are the shared
-        # custom ones. `ask_human` is planner-only.
+        # custom ones.
         tools=[search, fetch_url, run_query],
         # The node's final answer is a typed object, not prose: ToolStrategy is a
         # tool call, so it works with every provider. A JSON Schema dict is

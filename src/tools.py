@@ -4,9 +4,6 @@ deepagents already ships the filesystem tools (``ls``, ``read_file``,
 ``write_file``, ``edit_file``, ``glob``, ``grep``), so these cover what the
 built-ins cannot do: keyword search over local documents, fetching remote
 documents, and read-only SQL over a local SQLite database.
-
-``ask_human`` is intentionally not here: it pauses the graph with
-``interrupt()``, which is a planner-only capability (see ``planner/tools.py``).
 """
 
 from __future__ import annotations

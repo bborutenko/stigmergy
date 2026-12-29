@@ -1,19 +1,19 @@
-"""Semantic progress events for the TUI.
+"""Semantic progress events for graph runs.
 
 A graph node reports what it is doing as one small, JSON-shaped event per
 transition: which phase or dynamic node, whether it started, finished or failed,
-and a short detail. The payload is deliberately narrow — the TUI renders these
-four fields and nothing else.
+and a short detail. The payload is deliberately narrow — just these four fields.
 
-This module is the only place that knows how an event reaches the UI: it
+This module is the only place that knows how an event reaches the caller: it
 serialises the model and hands it to LangGraph's custom stream writer. Outside a
-graph run there is no writer, so the UI write is skipped, but the event is still
-logged; the same call sites therefore work in a plain unit test.
+graph run there is no writer, so the stream write is skipped, but the event is
+still logged; the same call sites therefore work in a plain unit test.
 
 A nested graph runs as its own LangGraph, so its writer targets its own stream
 namespace and the parent's ``stream_mode="custom"`` never sees what it emits.
 :func:`sink` snapshots the *current* writer into a reusable callable, which the
-caller passes into the nested run so its progress still reaches the UI.
+caller passes into the nested run so its progress still reaches the parent's
+stream.
 """
 
 from __future__ import annotations

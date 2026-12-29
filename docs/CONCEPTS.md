@@ -5,10 +5,10 @@ non-obvious data shape used across the other docs (`ARCHITECTURE.md`,
 `components/*.md`, `contracts/interfaces.md`). When a term is unclear elsewhere, it is
 defined here and reused verbatim.
 
-**Status:** The Planner, its TUI, the General template, the contracts, the workflow
-authoring library, the authoring sandbox, the compiler, the Builder's build phase and the
-file artifact store exist in code. Everything else is marked **(planned)** where it is
-introduced below.
+**Status:** The Planner, the General template, the contracts, the workflow authoring
+library, the authoring sandbox, the compiler, the Builder's build phase, the static graph,
+the Judger and the SQLite store exist in code. Everything else is marked **(planned)**
+where it is introduced below.
 
 ---
 
@@ -16,10 +16,9 @@ introduced below.
 
 - **stigmergy** — the project name. In biology, *stigmergy* is coordination between
   agents through traces left in a shared environment (an ant colony's pheromone paths).
-  Here the analogy is deliberate: the agents coordinate through **persistent artifacts**
-  — the artifact store and, later, the SQLite store — rather than through direct,
-  in-memory hand-offs. The name is an analogy, not a runtime feature: there is no
-  pheromone bus and no message broker.
+  Here the analogy is deliberate: the agents coordinate through **persistent writes to
+  the SQLite store** rather than through direct, in-memory hand-offs. The name is an
+  analogy, not a runtime feature: there is no pheromone bus and no message broker.
 - **Hybrid multi-agent system** — the project's self-description. *Hybrid* because a
   fixed outer control flow (the static graph) contains a model-generated inner control
   flow (the dynamic graph). Not a free-form swarm: the outer shape is fixed.
@@ -57,17 +56,18 @@ introduced below.
 ## 3. Agents
 
 - **Planner** — the agent that turns the goal into a `Plan`. It may gather documents
-  from everything the environment exposes (local files, web pages, SQLite). It never
-  executes the plan. Exposed today as `planner_agent` in `src/planner/`. **(implemented:
-  structured planning; SQLite persistence is planned)**
+  from the environment (local files, web pages, application SQLite via `run_query`;
+  the project store itself is Judger-only). It never executes the plan. Exposed today
+  as `planner_agent` in `src/planner/`. **(implemented; the static graph persists the
+  plan to SQLite)**
 - **Builder** — the agent that turns a `Plan` into a validated `GraphManifest`. Its model
   writes `graph.py` against the **authoring DSL**, the **sandbox** executes that source,
   and the **verification ladder** checks it until a dry run passes and the graph is
   accepted. It does not execute the graph or enforce a budget yet. **(build phase
   implemented; `run_graph` planned)**
 - **Judger** — the agent that validates the `RunReport` against the tasks stored in
-  SQLite and emits a `Verdict`. It is the authority on whether a run passed. **(planned;
-  `src/judger/` is an empty placeholder today)**
+  SQLite and emits a `Verdict`. It is the authority on whether a run passed and the only
+  agent that can query the project store. **(implemented in `src/judger/`)**
 - **General agent** — the template for every execution worker in the dynamic graph. Each
   dynamic-graph node gets **its own instance** of the template with node-specific
   instructions and an output schema. A node's **skills** are declared in the manifest,
@@ -87,8 +87,8 @@ the vocabulary is complete.
 - **Description** — the first part of a `Plan`: what the project is, which problems it
   solves and why, the open questions, and the overall order of the work.
 - **Task** — one unit of work in a `Plan`:
-  `{ id, description, relevant_files, tools }`. Persisting tasks to SQLite before the
-  Builder runs is **(planned)**.
+  `{ id, description, relevant_files, tools }`. The static graph persists tasks to the
+  SQLite `tasks` table before the Builder runs. **(implemented)**
 - **Sequence** — the third part of a `Plan`: the task ids in execution order ("task 1,
   then task 2, …"). It is a list, so it cannot loop; each task id appears exactly once.
   The authored `graph.py` declares nodes that cover these tasks.
@@ -117,12 +117,12 @@ the vocabulary is complete.
 - **BuildFailure** — the record of an attempt that stopped without an accepted graph:
   `reason`, `attempt`, `repairs`, `source_sha256`, `rung`, `codes`, `detail`.
   **(implemented)**
-- **RunReport** — the dynamic graph's final report plus execution metrics (steps used,
-  input/output tokens). It would be produced by the last node of the dynamic graph and
-  consumed by the Judger. **(planned)**
-- **Verdict** — the Judger's decision: `pass` or `fail`, with a structured list of
-  discrepancies when it fails. A failing verdict is what loops the static graph back to
-  `planner_builder`. **(planned)**
+- **RunReport** — the dynamic graph's final report: `outcome`, `summary` and execution
+  metrics, stored in the SQLite `run_reports` table and consumed by the Judger.
+  **(implemented)**
+- **Verdict** — the Judger's decision: `passed: bool`, a `summary` and per-task results
+  (`discrepancies` when it fails). Stored in SQLite `verdicts`; a failing verdict loops
+  the static graph back to the first phase while attempts remain. **(implemented)**
 - **Budget guard** — the mechanism that enforces the declared budget during execution.
   **(planned)**
 
@@ -131,8 +131,12 @@ the vocabulary is complete.
 ## 5. Execution
 
 - **Run** — one end-to-end attempt of the whole system on one goal: plan → build →
-  execute → judge, including any loops. A run would have an id and a status
-  (`running` / `passed` / `failed` / `budget_exceeded`). **(planned)**
+  execute → judge, including any loops. A run has a `run_id` and a status
+  (`running` / `completed` / `failed`), persisted in SQLite `runs`. **(implemented)**
+- **Attempt** — one pass through the static graph for a run, numbered from 1 and bounded
+  by `BUILD_MAX_ATTEMPTS`. Progress and outcome are persisted in SQLite `attempts`
+  (`running`, `planned`, `built`, `build_failed`, `executed`, `passed`, `rejected`,
+  `failed`). **(implemented)**
 - **Build attempt** — one pass of the Builder from the first `write_graph` to acceptance
   or a `BuildFailure`. It is bounded by `BUILD_MAX_REPAIRS` and `SANDBOX_TIMEOUT_S`.
   **(implemented)**
@@ -148,15 +152,29 @@ the vocabulary is complete.
 
 ## 6. Storage vocabulary
 
-- **SQLite store** — the planned local database where plans, tasks, graph manifests, run
-  reports and verdicts would be persisted. It is the intended **stigmergic medium**: the
-  shared trace surface between the agents. **(planned)**
-- **Artifact store** — the implemented file-based store in `src/storage/artifacts.py`. It
-  writes one directory per attempt,
-  `.stigmergy/runs/<run_id>/attempt_N/`, containing `plan.json`, `graph.py`,
-  `checks.json`, `manifest.json` and, on failure, `build_failure.json`.
-- **Artifact** — a file produced during a build or run (a generated graph, a check
-  result, a log, a patch, a test report), stored under the run's artifact directory.
+- **SQLite store** — the implemented local database in `src/storage/sqlite.py`
+  (`SQLiteStore` behind the `Store` protocol) where runs, attempts, plans, tasks, graph
+  sources, check results, graph manifests, build failures, run reports, verdicts and
+  artifacts are persisted. It is the sole persistent store and the **stigmergic medium**:
+  the shared trace surface between the agents. **(implemented)**
+- **SQLite store key** — every per-attempt record is keyed by `(run_id, attempt)`.
+- **Agent database access** — the harness persists each agent's structured result; the
+  agents do not write to SQLite. Only the **Judger** may read the project store, through
+  its Judger-only `run_query` (exposed under the model-facing name `run_query`) and the
+  `DATABASE_GUIDE` appended only to its prompt. The Planner's and General agent's shared
+  `run_query` reads application/workspace SQLite files only and refuses the project
+  store. Agents other than the Judger do not query stored run history.
+- **Structured-result persistence** — the harness saves the Planner's `Plan` and tasks,
+  the Builder's source/checks/manifest/failure, the `RunReport` (including node
+  `node_outputs`) and the Judger's `Verdict` without the agents issuing writes.
+- **Artifact** — content stored in the SQLite `artifacts` table for one `(run_id, attempt)`
+  under a bare file `name` with `kind`, `media_type`, `content` BLOB, `sha256` and
+  `size_bytes`. The canonical records (`plan.json`, `graph.py`, `checks.json`,
+  `manifest.json`, `build_failure.json`, `report.json`, `verdict.json`) are mirrored
+  automatically and their names are reserved.
+- **Scratch workspace** — an ephemeral `tempfile.TemporaryDirectory` created for one build
+  attempt so the sandbox can author `graph.py`. It is removed when the attempt ends and
+  is not persisted.
 - **Relevant docs** — the documents the Planner attaches to a task; they tell the
   Builder (and the General agent) what context the step needs.
 

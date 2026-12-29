@@ -4,9 +4,16 @@ from typing import Literal
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+# The repository's own .env, resolved from this file rather than the process
+# cwd: the MCP server runs inside someone else's workspace and must still read
+# its own configuration, never a .env from that workspace.
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
+    model_config = SettingsConfigDict(
+        env_file=_REPO_ROOT / ".env", env_file_encoding="utf-8"
+    )
 
     PLANNER_MODEL: str
     GENERAL_MODEL: str

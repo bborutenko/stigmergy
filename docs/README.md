@@ -21,9 +21,9 @@ The short version of the idea:
   agent flow, plus the implemented contracts in `src/contracts/`.
 - **Current code:** `src/` — the **Planner** agent, the **General** execution template,
   the workflow authoring DSL, the authoring sandbox, the **Builder**'s build phase, the
-  file artifact store, and the terminal UI. Dynamic-graph execution, budget enforcement,
-  the Judger and the SQLite store are not implemented. Every artifact that does not exist
-  in code is marked **(planned)**.
+  static graph, the **Judger**, the SQLite store and the stdio MCP server. Budget
+  enforcement is not implemented. Every artifact that does not exist in code is marked
+  **(planned)**.
 - **Reference style:** the `ALP-Scale-Up/docs` documentation set — same file layout,
   same "target vs. code" convention, same glossary-first approach.
 
@@ -41,8 +41,7 @@ docs/
 │   ├── judger.md           # The Judger agent — validation + loop-back decision
 │   ├── general-agent.md    # The General agent template — per-node schemas and instructions
 │   ├── sandbox.md          # Authoring sandbox (dynamic node execution planned)
-│   ├── storage.md          # File artifact store now, SQLite schema planned
-│   └── tui.md              # Terminal UI (current planner TUI + planned multi-agent view)
+│   ├── storage.md          # SQLite store, schema, lifecycle and artifacts
 ├── contracts/              # Stable interfaces & design decisions
 │   ├── interfaces.md       # Plan / Task / GraphManifest / NodeResult / Verdict contracts
 │   └── decisions.md        # ADR-style log of architectural decisions

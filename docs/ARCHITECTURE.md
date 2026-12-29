@@ -9,9 +9,9 @@ into a single agent see `components/*.md`, and for the exact data contracts see
 (`src/tui/`, `src/main.py`), the **General** template (`src/general/`), the shared
 **contracts** (`src/contracts/`), the **workflow authoring library** (`src/workflow/`),
 the **authoring sandbox** (`src/sandbox/`), the **compiler** and the **Builder's build
-phase** (`src/builder/`), and a file-based **artifact store** (`src/storage/`). The
-**Judger**, the static graph, dynamic-graph execution, budget enforcement and SQLite are
-marked **(planned)** throughout.
+phase** (`src/builder/`), the **static graph** and **Judger** (`src/graph/`, `src/judger/`),
+and the **SQLite store** (`src/storage/`). Dynamic-graph execution and budget enforcement
+are marked **(planned)** throughout.
 
 **Language:** English.
 
@@ -209,10 +209,10 @@ Key properties:
 
 | Agent | Graph | Model-facing? | Writes | Reads | Owns |
 |---|---|---|---|---|---|
-| **Planner** | static | yes | SQLite `tasks`, `plans`, artifacts | environment (files, web, SQLite via `run_query`) | the `Plan` |
-| **Builder** | static | yes | build artifacts (`graph.py`, `manifest.json`, `checks.json`), sandbox | `Plan` | the authored source, the `GraphManifest`, the declared budget |
-| **Judger** | static | yes | SQLite `verdicts` | SQLite `tasks`, `RunReport` | the `Verdict` |
-| **General** | dynamic | yes | sandbox workspace (per-node) | node inputs, artifacts | its node's output |
+| **Planner** | static | yes | — (the harness persists its `Plan`, tasks and `plan.json`) | environment (files, web, application SQLite via `run_query`; the project store is refused) | the `Plan` |
+| **Builder** | static | yes | via its tools: SQLite `graph_sources`, `check_results`, `graph_manifests`, `build_failures`, canonical artifacts | `Plan` | the authored source, the `GraphManifest`, the declared budget |
+| **Judger** | static | yes | — (the harness persists its `Verdict`) | SQLite `tasks`, `RunReport`, project store via its Judger-only `run_query` | the `Verdict` |
+| **General** | dynamic | yes | sandbox workspace (per-node); the harness persists its result in `RunReport.node_outputs` | node inputs; application SQLite via `run_query` (the project store is refused) | its node's output |
 
 Boundaries that the design depends on:
 
@@ -236,10 +236,10 @@ goal (user)
 Plan ─────────────── Planner ──▶ SQLite: plans, tasks
   │
   ▼
-GraphManifest ─────── Builder ──▶ files: manifest.json, graph.py
+GraphManifest ─────── Builder ──▶ SQLite: graph_manifests, graph_sources, check_results
   │
   ▼
-compiled LangGraph (implemented) ──▶ execution (planned) ──▶ RunReport ──▶ SQLite (planned)
+compiled LangGraph ──▶ execution ──▶ RunReport ──▶ SQLite: run_reports
   │
   ▼
 Verdict ───────────── Judger ──▶ SQLite: verdicts
@@ -255,11 +255,20 @@ tables and lifecycle.
 
 ## 8. Persistence, sandbox and isolation
 
-- **SQLite is the stigmergic medium.** The Planner leaves traces (tasks); the Builder
-  reads them; the Judger reads them back. Nothing important is passed *only* in memory.
-  This is what makes a run auditable and what makes the Judger independent of the
-  Builder. (The project name — *stigmergy* — is the biological term for coordination
-  through traces left in a shared environment; the SQLite store plays that role here.)
+- **SQLite is the stigmergic medium.** The harness leaves the traces (the Planner's
+  `Plan` and tasks, the Builder's source/checks/manifest/failure, the `RunReport` with
+  each node's structured result, and the `Verdict`); the Builder reads the plan and the
+  Judger reads the persisted plan and report back. Agents do not write to the database.
+  Nothing important is passed *only* in memory. This is what makes a run auditable and
+  what makes the Judger independent of the Builder. (The project name — *stigmergy* —
+  is the biological term for coordination through traces left in a shared environment;
+  the SQLite store plays that role here.)
+- **Only the Judger reads the project store.** Its `run_query` tool (internally
+  `judger_run_query`, exposed under the same model-facing name `run_query`) opens
+  `.stigmergy/stigmergy.db` read-only and is paired with `DATABASE_GUIDE` in its prompt.
+  The shared `run_query` used by the Planner and General agents is for application and
+  workspace SQLite files and refuses the project store path. Agents other than the
+  Judger do not query stored run history.
 - **The sandbox** isolates the Builder's authoring step today; the same boundary for
   dynamic-graph node execution is planned. See `components/sandbox.md`.
 - **The static graph runs outside the sandbox**; it orchestrates, it does not execute
@@ -298,18 +307,17 @@ explicitly deferred (`roadmap.md`, `ADR-4`, `ADR-10`).
 | Area | Today | Target |
 |---|---|---|
 | Contracts | **implemented** (`src/contracts/`: `Plan`, `Task`, `NodeResult`, budget/manifest, diagnostics, `BuildFailure`) | unchanged |
-| Planner | **implemented** (`src/planner/`), structured `Plan` included | add SQLite persistence |
+| Planner | **implemented** (`src/planner/`), structured `Plan` included; plan persisted to SQLite by the static graph | unchanged |
 | Planner tools | **implemented** (`src/tools.py` + `ask_human` in `src/planner/tools.py` + built-ins) | unchanged |
 | TUI | **implemented** (`src/tui/app.py`, `src/tui/stream.py`, `src/main.py`) | add builder/judger/run views |
 | Workflow DSL | **implemented** (`src/workflow/`: `Workflow`, `node`, `route`, `entry`, `build`, `validate_manifest`) | unchanged |
 | Sandbox | **implemented for authoring** (`src/sandbox/`: isolated child, scrubbed env, CPU/time limits, network deny on macOS) | isolate node execution; container |
 | Compiler | **implemented** (`src/builder/compiler.py`: manifest → LangGraph, routing and retry bounds) | unchanged |
-| Builder | **implemented build phase** (`src/builder/`: session, seven tools, five-rung ladder, accept, artifact store) | `run_graph` + budget enforcement + static-graph attempts |
-| Static graph | — | **planned** (`planner_builder` → `judger`, loop) |
-| Judger | placeholder package (`src/judger/`, empty) | **planned** (validation + verdict) |
+| Builder | **implemented build phase** (`src/builder/`: session, seven tools, five-rung ladder, accept, SQLite writes) | budget enforcement |
+| Static graph | **implemented** (`src/graph/static.py`: plan → build → execute → judge, retry, finalize) | budget enforcement |
+| Judger | **implemented** (`src/judger/`: session, tools, verdict) | budget enforcement |
 | General agent | **implemented** template (`src/general/`), structured `NodeResult` | enforced per-node skills + sandbox execution |
-| Artifact store | **implemented** file-based (`src/storage/`: `.stigmergy/runs/…`) | SQLite |
-| SQLite store | — | **planned** |
+| Storage | **implemented** SQLite (`src/storage/`: `Store` protocol + `SQLiteStore`, artifacts as content BLOBs) | unchanged |
 | Tests | **implemented** (`tests/`, `pytest.ini`; 159 passing) | grow with the run phase |
 
 ---

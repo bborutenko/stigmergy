@@ -19,7 +19,7 @@
 | `src/workflow/` | The authoring DSL a generated `graph.py` imports: `Workflow`, `node`, `route`, `entry`, `build`, `END`, `validate_manifest`; plus `launcher.py`, the sandbox entrypoint. | implemented |
 | `src/sandbox/` | Runs one authoring attempt in an isolated child: `python -I`, scrubbed env, no API key, CPU and wall-clock limits, network deny on macOS. | implemented |
 | `src/builder/` | The Builder: `BuildSession`, seven tools, the five-rung check ladder, `GeneralNodeFactory`/`FakeNodeFactory`, the compiler, the system prompt. | build phase implemented |
-| `src/storage/` | File-based `ArtifactStore` under `.stigmergy/runs/<run_id>/attempt_N/`. | implemented |
+| `src/storage/` | `Store` protocol + `SQLiteStore` (`sqlite.py`): runs, attempts, plans, tasks, graph sources/checks/manifests, failures, reports, verdicts and artifacts in one SQLite file. | implemented |
 | `src/planner/` | Planner agent on `deepagents`, structured `Plan` via `ToolStrategy`, with built-in file tools + `search`, `fetch_url`, `run_query`, `ask_human`. | implemented |
 | `src/tui/` (`app.py`, `stream.py`) + `src/main.py` | Textual terminal UI for the planner, threaded runs, interrupt/resume. | implemented |
 | `src/general/` | General execution template: `build_general_agent(*, instructions, output_schema)` returning a structured `NodeResult`; default `general` instance. | template implemented |
@@ -27,8 +27,8 @@
 | `src/settings.py` | Provider/model/API-key and build settings from `.env`. | implemented |
 | `tests/` + `pytest.ini` | 159 tests across contracts, workflow, sandbox, checks, compiler, session and tools. | implemented |
 
-The planner emits a structured `Plan`; it does not yet persist to SQLite. The Builder can
-author, validate and accept a graph; it cannot execute one yet.
+The planner emits a structured `Plan`, and the static graph persists it to SQLite. The
+Builder can author, validate and accept a graph.
 
 ---
 
@@ -48,11 +48,11 @@ interpreter with no framework and no `.env`.
 
 ---
 
-### Stage 0b — Workflow DSL, sandbox, compiler, artifact store (implemented)
+### Stage 0b — Workflow DSL, sandbox, compiler (implemented)
 
 **Delivers:** the `workflow` authoring library; the launcher that executes a generated
 file with `importlib` and no `sys.path` pollution; `run_authoring` with its isolation and
-timeout; `compile_manifest`; `ArtifactStore`.
+timeout; `compile_manifest`.
 
 **Depends on:** Stage 0.
 
@@ -62,16 +62,16 @@ not a crash in the parent.
 
 ---
 
-### Stage 1 — Structured Planner (implemented); SQLite persistence (planned)
+### Stage 1 — Structured Planner (implemented)
 
 **Delivers:** the Planner emits a structured `Plan` (description / tasks / sequence)
-instead of prose, through `ToolStrategy(Plan)`. Persisting plans and tasks to SQLite is
-**planned**.
+instead of prose, through `ToolStrategy(Plan)`. The static graph persists the plan and
+its tasks to SQLite.
 
 **Depends on:** Stage 0.
 
-**Exit criteria (met):** the planner returns a validated `Plan`.
-**Exit criteria (planned):** a run leaves a `plans` row and one `tasks` row per task.
+**Exit criteria (met):** the planner returns a validated `Plan`; a run leaves a `plans`
+row and one `tasks` row per task.
 
 ---
 
@@ -83,8 +83,9 @@ instead of prose, through `ToolStrategy(Plan)`. Persisting plans and tasks to SQ
 **Depends on:** Stages 0, 0b, 1.
 
 **Exit criteria (met):** for a multi-task plan the Builder writes `graph.py`, repairs it
-from diagnostics, passes a deterministic dry run, and persists `plan.json`, `graph.py`,
-`checks.json` and `manifest.json`.
+from diagnostics, passes a deterministic dry run, and persists the source, checks and
+manifest in SQLite (with `plan.json`, `graph.py`, `checks.json` and `manifest.json`
+mirrored in the `artifacts` table).
 
 ---
 
@@ -167,7 +168,7 @@ the execution and the verdict — not just the planner chat.
 ```text
 Stage 0   Contracts                  ✓ implemented
 Stage 0b  Workflow DSL + sandbox     ✓ implemented
-Stage 1   Structured Planner         ✓ implemented  (SQLite persistence: ▢ planned)
+Stage 1   Structured Planner         ✓ implemented
 Stage 2   Builder build phase        ✓ implemented
 Stage 3   Dynamic-graph execution    ▢ planned
 Stage 4   Budget guard               ▢ planned

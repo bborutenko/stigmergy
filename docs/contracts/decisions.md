@@ -2,8 +2,8 @@
 
 This file is the ADR log. Each decision is recorded as **Context / Decision /
 Consequences**. ADRs 1–9 describe the target architecture and were written before the
-build phase existed; ADR-10 records the design that was actually implemented and
-supersedes them where noted.
+build phase existed; ADR-10 and ADR-11 record the design that was actually implemented
+and supersede them where noted.
 
 Numbering is `ADR-<n>` and follows the order in which the decisions shape the system.
 Where a decision reconciles two statements in the original description, that is stated
@@ -11,9 +11,9 @@ explicitly.
 
 > **Reference conventions.** Code is cited as `path/to/file.py:line`, relative to the repo
 > root. Items not yet in code are marked `(planned)`. The current code implements the
-> Planner and its TUI, the General template, the shared contracts, the workflow authoring
-> library, the authoring sandbox, the compiler and the Builder's build phase. Executing a
-> dynamic graph and enforcing its budget are still planned.
+> Planner, the General template, the shared contracts, the workflow authoring library, the
+> authoring sandbox, the compiler and Builder, the static graph, the Judger, dynamic-graph
+> execution, SQLite persistence and the MCP server. Budget enforcement is still planned.
 
 ---
 
@@ -54,7 +54,7 @@ conditional edge `judger → planner_builder` for the failure loop.
 
 ## ADR-2: Persist tasks to SQLite before the Builder runs; the Judger reads them back
 
-**Status:** Accepted **(planned)**.
+**Status:** Accepted **(implemented)**.
 **Driven by:** `components/storage.md`, `components/judger.md`, `contracts/interfaces.md` §7.
 
 ### Context
@@ -230,8 +230,10 @@ available to it." But if it could also execute or modify, planning and execution
 and the Judger's job (validate a separate executor's work) would lose meaning.
 
 ### Decision
-The Planner may **read** (built-in file tools, `search`, `fetch_url`, `run_query`) and may
-**ask a human** (`ask_human` / interrupt), but it must not modify files or execute steps.
+The Planner may **read** (built-in file tools, `search`, `fetch_url`, and `run_query` for
+application/workspace SQLite files; the project store is refused and only the Judger may
+read it) and may **ask a human** (`ask_human` / interrupt), but it must not modify files
+or execute steps.
 The `HarnessProfile` excludes `delete` and `execute` and disables the general-purpose
 subagent; the system prompt states "You only PLAN."
 
@@ -247,7 +249,8 @@ subagent; the system prompt states "You only PLAN."
 
 ## ADR-9: SQLite is the local coordination medium
 
-**Status:** Accepted **(planned)**.
+**Status:** Accepted **(implemented)**; the per-run artifact directory mentioned below was
+replaced by SQLite artifact storage in ADR-11.
 **Driven by:** `components/storage.md`, `CONCEPTS.md` §1/§6.
 
 ### Context
@@ -256,10 +259,13 @@ verdicts, and the Judger needs to read the plan independently. The project is ed
 and single-host.
 
 ### Decision
-Use a local **SQLite** database (plus a per-run artifact directory) as the shared store.
+Use a local **SQLite** database as the sole persistent store, including artifact content.
 It plays the role the project's name evokes — the shared environment in which agents leave
-and read traces. The accessor is an interface so a server database can replace SQLite
-later without changing the agents.
+and read traces. The harness persists each agent's structured result (the Builder writes
+through its tools); agents do not write to the database. Only the Judger may read the
+project store through its `run_query`; other agents' shared `run_query` is limited to
+application/workspace SQLite files. The accessor is an interface so a server database can
+replace SQLite later without changing the agents.
 
 ### Consequences
 - **Positive:** one inspectable file, no server, trivial local reproducibility; runs are
@@ -274,9 +280,10 @@ later without changing the agents.
 ## ADR-10: The Builder authors Python against a workflow DSL; only trusted code compiles the manifest
 
 **Status:** Implemented for the authoring/build phase (`src/contracts/`, `src/workflow/`,
-`src/sandbox/`, `src/builder/`, `src/storage/`). Executing the dynamic graph and
-enforcing its budget are **(planned)**. Supersedes the `GraphSpec` form of ADR-3 and the
-budget declaration in ADR-4.
+`src/sandbox/`, `src/builder/`, `src/storage/`). Dynamic-graph execution, the static
+graph and the Judger are now implemented; budget enforcement remains **(planned)**.
+Artifact persistence was replaced by SQLite in ADR-11. Supersedes the `GraphSpec` form of
+ADR-3 and the budget declaration in ADR-4.
 **Driven by:** `components/builder.md`, `components/sandbox.md`,
 `components/general-agent.md`, `contracts/interfaces.md` §3.
 
@@ -333,11 +340,57 @@ code turns the manifest into a LangGraph.
 - **Negative:** the authoring library is a public surface that must stay small and
   stable; the model can still write a graph that is structurally valid but semantically
   wrong, which only execution and the Judger can catch.
-- **Neutral:** `BUILD_MAX_ATTEMPTS` exists in settings but nothing consumes it until the
-  static graph is implemented; the file-based `ArtifactStore` is a placeholder for the
-  SQLite store.
+- **Neutral:** `BUILD_MAX_ATTEMPTS` was subsequently consumed by the static graph, and
+  the file-based `ArtifactStore` was replaced by SQLite (both in ADR-11).
 
 ### Deferred
-Executing the dynamic graph (`run_graph`), budget enforcement, the static graph that
-consumes `BUILD_MAX_ATTEMPTS`, the Judger's loop-back, SQLite persistence, per-node skill
-restriction below the shared envelope, and TUI rendering of plans/builds.
+Budget enforcement and per-node skill restriction below the shared envelope.
+
+---
+
+## ADR-11: SQLite is the sole store; artifacts live in the database
+
+**Status:** Accepted **(implemented)**. Supersedes the per-run artifact directory of
+ADR-9 and the file-based `ArtifactStore` placeholder of ADR-10.
+**Driven by:** `components/storage.md`, `contracts/interfaces.md` §4/§7,
+`src/storage/sqlite.py`.
+
+### Context
+The interim implementation wrote attempt artifacts as files under
+`.stigmergy/runs/<run_id>/attempt_<n>/` through `ArtifactStore`, while plans, tasks,
+reports and verdicts were designed for SQLite. That split the run's state across a
+directory tree and a database, exposed an `artifacts_dir` on `RunResult`, and left the
+Judger reading artifacts from disk rather than from the same store as the plan. The
+file store was explicitly a stand-in for the SQLite store.
+
+### Decision
+1. **One store.** `SQLiteStore` implements the `Store` protocol and persists runs,
+   attempts, plans, tasks, graph sources, check results, graph manifests, build
+   failures, run reports, verdicts and artifacts. The file-based `ArtifactStore` is
+   removed.
+2. **Artifact content in SQLite.** Artifacts are rows in `artifacts` keyed by
+   `(run_id, attempt, name)`, with `content BLOB`, `sha256`, `size_bytes`, `kind` and
+   `media_type`. JSON records are mirrored as canonical artifacts (`plan.json`,
+   `graph.py`, `checks.json`, `manifest.json`, `build_failure.json`, `report.json`,
+   `verdict.json`); `save_artifact` rejects those reserved names.
+3. **One database file.** `DB_PATH` (default `.stigmergy/stigmergy.db`), resolved by
+   `workspace.db_path()` relative to `workspace_root()`. `PRAGMA user_version` carries
+   `SCHEMA_VERSION = 1`; foreign keys are enabled with cascading deletes; file
+   databases use WAL, a busy timeout and a lock around the single connection.
+4. **No materialized per-run directory.** The Builder's workspace is an ephemeral
+   temporary directory created for one build attempt and removed when it ends. The
+   run does not create `.stigmergy/runs/`. Legacy files there are neither imported nor
+   deleted.
+5. **Names, not paths, at the boundary.** `RunResult.artifacts` is a list of artifact
+   names from the last attempt; `artifacts_dir` does not exist. The Judger lists and
+   reads artifacts from SQLite (`{"ok", "files"}` for the listing; 20,000-character
+   read truncation).
+
+### Consequences
+- **Positive:** one transactional source of truth keyed by `(run_id, attempt)`; the
+  Judger reads the persisted plan and artifacts from the same store; no stale run
+  directories to clean up; runs remain reproducible and inspectable in one file.
+- **Negative:** large artifacts grow the database; inspecting them requires SQL or
+  the store API rather than opening a file; lost database means lost run history.
+- **Neutral:** the `Store` protocol remains the seam for a future non-SQLite backend.
+  Existing `.stigmergy/runs/` directories are ignored and left untouched.

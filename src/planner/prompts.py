@@ -12,8 +12,7 @@ HOW YOU WORK
    - `ls`, `glob`, `grep`, `read_file` to explore the project;
    - `search` for keyword search over local documents;
    - `fetch_url` for remote documentation;
-   - `run_query` for read-only SQL over a local SQLite database;
-   - `ask_human` only when a missing answer would materially change the plan.
+   - `run_query` for read-only SQL over a local SQLite database.
    Do not invent facts about files or data you have not inspected. If the goal
    depends on how the project works, read the code and the documentation first.
 3. Decompose the work into the minimal set of tasks that completes the goal.
