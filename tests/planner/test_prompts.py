@@ -21,3 +21,8 @@ def test_planner_prompt_keeps_the_plan_policy_intact() -> None:
         "RULES"
     )
     assert not SYSTEM_PROMPT.endswith(DATABASE_GUIDE)
+
+
+def test_planner_prompt_mentions_execute_as_read_only_inspection() -> None:
+    assert "`execute`" in SYSTEM_PROMPT
+    assert "read-only inspection" in SYSTEM_PROMPT

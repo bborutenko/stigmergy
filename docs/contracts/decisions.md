@@ -165,7 +165,8 @@ terminal failure (budget / non-recoverable error).
 
 **Status:** Accepted; the template and per-node instantiation are **implemented** by
 ADR-10. Per-node skill *restriction* is declared in the manifest but not yet enforced:
-every instance currently receives the same shared envelope.
+every instance currently receives the same full default tool set, including `execute`
+and `delete`.
 **Driven by:** `components/general-agent.md`, `contracts/interfaces.md` §3.
 
 ### Context
@@ -194,7 +195,9 @@ selections of the same template, not separate classes.
 
 **Status:** Partially implemented by ADR-10: an isolation boundary exists for the
 Builder's *authoring* step only. Isolation for dynamic-graph node execution is
-**(planned)**.
+**(planned)**. Current deviation: a General node's `execute` tool runs on the host via
+`LocalShellBackend` and is not sandboxed; this is temporary, and container-grade node
+isolation is still required.
 **Driven by:** `components/sandbox.md`, `ARCHITECTURE.md` §8.
 
 ### Context
@@ -218,32 +221,45 @@ static graph orchestrates outside the sandbox. Tear-down is unconditional.
 
 ---
 
-## ADR-8: The Planner reads the environment but never executes
+## ADR-8: The Planner reads the environment but does not execute the plan
 
-**Status:** Accepted; the planner agent is **implemented**, the boundary is enforced by
-prompt policy.
+**Status:** Accepted; the planner agent is **implemented**. The Planner now has the
+`execute` (host shell) tool and may run read-only inspection commands; the read-only
+constraint is enforced by prompt policy, not by the tool layer.
 **Driven by:** `components/planner.md`, `src/planner/prompts.py`.
 
 ### Context
 The Planner is given broad tools — it "can gather all documents from the environment
-available to it." But if it could also execute or modify, planning and execution would blur
-and the Judger's job (validate a separate executor's work) would lose meaning.
+available to it." But if it could also modify or run the plan's steps, planning and
+execution would blur and the Judger's job (validate a separate executor's work) would
+lose meaning.
 
 ### Decision
-The Planner may **read** (built-in file tools, `search`, `fetch_url`, and `run_query` for
-application/workspace SQLite files; the project store is refused and only the Judger may
-read it) and may **ask a human** (`ask_human` / interrupt), but it must not modify files
-or execute steps.
-The `HarnessProfile` excludes `delete` and `execute` and disables the general-purpose
-subagent; the system prompt states "You only PLAN."
+The Planner may **read** (built-in file tools, `execute` for read-only shell inspection,
+`search`, `fetch_url`, and `run_query` for application/workspace SQLite files; the project
+store is refused and only the Judger may read it) and may **ask a human** (`ask_human` /
+interrupt), but it must not modify files or execute plan steps.
+The Planner's restricted `FilesystemMiddleware` allowlist is
+`PLANNER_FILESYSTEM_TOOLS` (`src/middlewares/filesystem.py`): the six file tools plus `execute`,
+still omitting `delete`. `execute` runs on the host (cwd at the workspace root,
+`inherit_env=False` scrubs the environment); `virtual_mode` restricts only the filesystem
+tools, not the shell. Each agent module calls `ensure_harness_profile()` from
+`src/harness.py`, registering the shared provider `HarnessProfile` (disables the
+general-purpose subagent `task`, excludes no tools). The system prompt
+states "You only PLAN" and restricts `execute` to read-only inspection. The Builder and
+Judger use `RESTRICTED_FILESYSTEM_TOOLS` (the six file tools, omitting both `delete` and
+`execute`).
 
 ### Consequences
 - **Positive:** clean separation between planning and execution; the plan is a contract,
-  not a side effect.
-- **Negative:** the Planner may need a fact that only execution could produce; it must
-  plan around that or ask the human.
+  not a side effect. The Planner can inspect the environment with shell commands when
+  file tools are not enough.
+- **Negative:** the read-only use of `execute` is prompt-enforced, not tool-enforced; a
+  misbehaving Planner can run commands that modify files. The Planner may still need a
+  fact that only executing a step could produce; it must plan around that or ask the
+  human.
 - **Neutral:** `write_file`/`edit_file` remain in the tool set but are not used by policy;
-  tightening this to a hard exclusion is possible later.
+  tightening both this and `execute` to a hard exclusion is possible later.
 
 ---
 
@@ -327,7 +343,10 @@ code turns the manifest into a LangGraph.
    directory, `RLIMIT_CPU`, a wall-clock timeout with process-group kill, and a
    `sandbox-exec` deny-network profile when available. `RLIMIT_AS` cannot be lowered on
    macOS, so there is no memory limit. A container is the documented next step before
-   shell execution, package installation or multi-user use.
+   shell execution, package installation or multi-user use. Current deviation: the
+   General agent's `execute` tool (and the Planner's read-only `execute`) is granted and
+   runs on the host via `LocalShellBackend` without a sandbox; a container-grade sandbox
+   for node execution is still planned.
 7. **Build failures are observations, not reports.** A failed attempt is persisted as a
    `BuildFailure` (reason, attempt, repairs, source hash, last rung, codes, detail). It is
    never synthesised into a `RunReport`; there is no run yet.

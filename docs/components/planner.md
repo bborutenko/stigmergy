@@ -19,8 +19,10 @@ many there are, how they are ordered, and what documents each one needs.
 On a **re-run** (a loop from the Judger), the Planner also receives a `Verdict` listing
 what failed, and must revise the plan accordingly.
 
-It **only plans**. It may read files and fetch documents, but it never modifies the
-project and never executes a plan step.
+It **only plans**. It may read files, fetch documents, and run read-only shell
+inspection through `execute`, but it never modifies the project and never executes a
+plan step. The read-only use of `execute` is enforced by the system prompt, not by the
+tool layer.
 
 ---
 
@@ -36,13 +38,22 @@ project and never executes a plan step.
 
 ## Tools
 
-The Planner sees this tool set (after `deepagents`'s built-ins are trimmed by the
-`HarnessProfile` — `delete`, `execute` and the general-purpose subagent are excluded):
+The Planner sees this tool set: its filesystem tools come from a restricted
+`FilesystemMiddleware(backend=..., tools=[...])` whose allowlist is
+`PLANNER_FILESYSTEM_TOOLS` (`src/middlewares/filesystem.py`) — the six file tools `ls`, `read_file`,
+`write_file`, `edit_file`, `glob`, `grep` plus `execute`. It omits `delete` only, so
+`delete` is never reachable; `execute` is reachable and runs on the host (working
+directory at the workspace root, environment scrubbed via `inherit_env=False`).
+Each agent module calls `ensure_harness_profile()` (`src/harness.py`), which registers the
+shared provider `HarnessProfile` (disables the general-purpose subagent `task`, excludes
+no tools). The Builder and Judger instead use
+`RESTRICTED_FILESYSTEM_TOOLS` (the six tools, no `execute`, no `delete`).
 
 | Tool | Source | Purpose |
 |---|---|---|
 | `ls`, `read_file`, `glob`, `grep` | deepagents built-in | explore and read the project |
 | `write_file`, `edit_file` | deepagents built-in | present but **not used** by the planning policy |
+| `execute` | deepagents built-in (host shell) | read-only shell inspection; the prompt forbids modifying commands, but the tool itself is not restricted |
 | `search` | `src/tools.py` (shared) | keyword search over local documents |
 | `fetch_url` | `src/tools.py` (shared) | fetch a web page or raw remote file |
 | `run_query` | `src/tools.py` (shared) | read-only SQL over an application/workspace SQLite DB (refuses the project store) |
@@ -50,7 +61,8 @@ The Planner sees this tool set (after `deepagents`'s built-ins are trimmed by th
 
 Tool **usage policy** (not a tool list) lives in the system prompt: `grep`/`search` for
 content, `read_file` for files, `fetch_url` for external docs, `run_query` for structured
-data; plan only from materials actually read; use `ask_human` sparingly.
+data, `execute` for read-only shell inspection only; plan only from materials actually
+read; use `ask_human` sparingly.
 
 `run_query` reads application/workspace SQLite files read-only; it refuses the project
 store (`.stigmergy/stigmergy.db`, or the `DB_PATH` override) with
@@ -118,20 +130,24 @@ The system prompt (`src/planner/prompts.py`) establishes:
   prompt spells out each field (description, tasks, sequence) and what to put in it.
 - **Atomic, verifiable tasks.** Each task is one clear action with a way to check it
   succeeded, and the executor can follow the sequence top to bottom.
-- **Plan only.** Do not modify files, run destructive commands, or execute tasks.
+- **Plan only.** Do not modify files or execute tasks. `execute` is for read-only
+  inspection only: do not run shell commands that modify files or run builds/tests that
+  change state. This restriction is prompt-enforced.
 - **Prefer few tasks.** Keep the plan under ~15 tasks; a larger goal must be split.
 - **Say so when underspecified.** If context reveals the task is contradictory, list the
   open questions in `description` instead of guessing.
 
-Tools are **not** listed in the prompt — they are passed via function calling with
-docstring descriptions; the prompt defines *policy*, not inventory. A tool without a
-docstring crashes the `@tool` decorator, so every tool keeps one.
+Tools are passed via function calling with docstring descriptions; the prompt names them
+only to state *policy*, not as an inventory to bind. A tool without a docstring crashes
+the `@tool` decorator, so every tool keeps one.
 
 ---
 
 ## Boundaries
 
-- The Planner does **not** execute and does **not** build a graph.
+- The Planner does **not** execute the plan and does **not** build a graph. Its
+  `execute` tool is available for read-only shell inspection by prompt policy, not by
+  tool-level restriction.
 - If the plan is wrong, the **Judger** sends it back; the Planner revises it.
 - The Planner shares `planner_builder` with the Builder but is a distinct role with its
   own model call and its own output contract.
@@ -144,7 +160,10 @@ docstring crashes the `@tool` decorator, so every tool keeps one.
 
 - `planner_agent` built on `deepagents` with an explicit OpenRouter model
   (`init_chat_model(st.planner_model, api_key=st.API_KEY)`), `MemorySaver` checkpointer,
-  `TodoListMiddleware`, and the trimmed `HarnessProfile`.
+  `TodoListMiddleware`, and the restricted `FilesystemMiddleware` allowlist
+  `PLANNER_FILESYSTEM_TOOLS` (six file tools plus `execute`, no `delete`; the shared
+  provider `HarnessProfile` registered by `ensure_harness_profile()` in `src/harness.py`
+  disables the general-purpose subagent and excludes no tools).
 - Custom tools `search`, `fetch_url`, `run_query` (shared from `src/tools.py`; workspace
   SQLite only, the project store is refused) and the planner-only `ask_human`.
 - Structured `Plan` output (`src/contracts/plans.py`) emitted through

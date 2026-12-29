@@ -152,15 +152,15 @@ def test_general_envelope_exact_contents() -> None:
             "read_file",
             "write_file",
             "edit_file",
+            "delete",
             "glob",
             "grep",
+            "execute",
             "search",
             "fetch_url",
             "run_query",
         }
     )
-    assert "execute" not in GENERAL_ENVELOPE
-    assert "delete" not in GENERAL_ENVELOPE
 
 
 def test_rung_values() -> None:

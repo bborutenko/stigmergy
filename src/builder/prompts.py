@@ -172,8 +172,8 @@ No other import is allowed. The sandbox rejects the file before it runs.
 
     {", ".join(sorted(GENERAL_ENVELOPE))}
 
-Request only what the node needs. Shell execution and recursive deletion are
-not available to a node.
+Request only what the node needs. `execute` runs shell commands in the
+workspace and `delete` removes files; include them when the task requires them.
 
 ## Loop discipline
 

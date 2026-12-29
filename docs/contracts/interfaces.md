@@ -205,8 +205,11 @@ every node can reach `END`; every plan task covered by a node; and an exhausted 
 must not fall back into its own cycle.
 
 The **General envelope** is the set of skills a node may request:
-`ls`, `read_file`, `write_file`, `edit_file`, `glob`, `grep`, `search`, `fetch_url`,
-`run_query`. `execute` and `delete` are excluded.
+`ls`, `read_file`, `write_file`, `edit_file`, `delete`, `glob`, `grep`, `execute`,
+`search`, `fetch_url`, `run_query`. `execute` runs shell commands in the workspace and
+`delete` removes files; both are available to a General node. Per-node `skills` are
+declared and validated against this envelope but are not yet enforced per node: every
+General instance receives the full default tool set.
 
 Error codes are a stable `ErrorCode` enum (`E_ENTRYPOINT`, `E_TASK_UNKNOWN`,
 `E_TASK_UNCOVERED`, `E_NODE_DUPLICATE`, `E_ROUTE_UNKNOWN`, `E_ROUTE_MISSING`,
@@ -323,8 +326,13 @@ def ask_human(question: str) -> str:   # langgraph interrupt
 ```
 
 Plus the deepagents built-ins `ls`, `read_file`, `write_file`, `edit_file`, `glob`,
-`grep` (with `delete`, `execute` and the general-purpose subagent excluded by the
-`HarnessProfile`).
+`grep`, and `execute`. The Planner restricts these with a custom `FilesystemMiddleware`
+allowlist (`PLANNER_FILESYSTEM_TOOLS`) that omits `delete` only; `execute` is available
+for read-only shell inspection, a constraint the system prompt enforces (not the tool
+layer). The shared provider `HarnessProfile`, registered by `ensure_harness_profile()`
+(`src/harness.py`), disables the general-purpose subagent and excludes no tools.
+The Builder and Judger use the narrower `RESTRICTED_FILESYSTEM_TOOLS` allowlist, which
+omits both `delete` and `execute`.
 
 The shared `run_query` is a read-only SQLite tool for **application/workspace SQLite
 files only**. It refuses the project store (`.stigmergy/stigmergy.db` or the `DB_PATH`

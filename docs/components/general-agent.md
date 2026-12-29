@@ -5,8 +5,9 @@
 **Status:** the **template is implemented** (`src/general/agents.py`, `prompts.py`):
 a default `general` instance plus `build_general_agent(*, instructions, output_schema)`
 for per-node instances, returning a structured `NodeResult` (or a node-specific
-subclass). Per-node **skill restriction** and execution **inside the sandbox** are
-**(planned)**; skills are declared in the manifest but not yet enforced.
+subclass). Per-node **skill restriction** is **(planned)**; skills are declared in the
+manifest but not yet enforced. A General instance can run shell commands on the host
+through deepagents' `execute`; execution **inside the sandbox** is **(planned)**.
 
 ---
 
@@ -50,24 +51,30 @@ A node's skills are declared in its `NodeManifest` entry (`contracts/interfaces.
 The envelope is `GENERAL_ENVELOPE` (`src/contracts/envelope.py`):
 
 ```text
-ls, read_file, write_file, edit_file, glob, grep, search, fetch_url, run_query
+ls, read_file, write_file, edit_file, delete, glob, grep, execute, search, fetch_url, run_query
 ```
 
-`execute` and `delete` are excluded by construction: a General node must not run
-commands against the host, and must not recursively delete files. `workflow.node()`
-rejects a skill outside the envelope with `E_SKILL_DENIED`.
+`execute` and `delete` are in the envelope: a General node may run shell commands in the
+workspace with `execute` and remove files with `delete`. `workflow.node()` rejects a
+skill outside the envelope with `E_SKILL_DENIED`.
 
 **Today the declaration is not enforced.** `build_general_agent` always builds the same
-instance: deepagents' filesystem tools plus the shared `search`, `fetch_url` and
-`run_query`. A node's `skills` list is stored and validated, but it does not yet narrow
-the tools the instance receives.
+instance: deepagents' default filesystem tools — including `execute` and `delete` — plus
+the shared `search`, `fetch_url` and `run_query`. A node's `skills` list is stored and
+validated, but it does not yet narrow the tools the instance receives; every General
+instance gets the full default tool set.
+
+`execute` runs on the host through `LocalShellBackend` with the working directory at the
+workspace root. `virtual_mode` confines only the filesystem tools; it does not restrict
+the shell. `inherit_env=False` scrubs the inherited environment so the shell does not see
+the process's secrets.
 
 Typical General variants:
 
 | Variant | Typical skills | Purpose |
 |---|---|---|
 | **implement** | `read_file`, `write_file`, `edit_file`, `grep`, `glob` | write or change code/content |
-| **tester** | `read_file`, `grep`, `search` | inspect results and report per-case findings; no shell |
+| **tester** | `read_file`, `grep`, `search` | inspect results and report per-case findings |
 | **research** | `search`, `fetch_url`, `read_file` | gather documents for a node |
 | **review** | `read_file`, `grep`, `search` | inspect a produced artifact against a task |
 
@@ -94,7 +101,9 @@ JSON Schema is what the model fills. The General instance does not write to SQLi
 harness persists its structured result into the run's `RunReport.node_outputs`.
 
 It will run **inside the sandbox** (`components/sandbox.md`) once dynamic-graph
-execution exists. Today only the Builder's authoring step is isolated.
+execution exists. Today only the Builder's authoring step is isolated; General node
+execution, including `execute`, runs on the host and is not sandboxed. The Planner's
+read-only `execute` is likewise unsandboxed on the host.
 
 ---
 
@@ -133,7 +142,8 @@ execution exists. Today only the Builder's authoring step is isolated.
   `DEFAULT_INSTRUCTIONS` for the standalone instance.
 - Structured output: `ToolStrategy(output_schema)` means a node's answer is a filled
   `NodeResult`, not prose.
-- Tools: the deepagents filesystem built-ins plus the shared `search`, `fetch_url`,
+- Tools: the deepagents default filesystem built-ins (`ls`, `read_file`, `write_file`,
+  `edit_file`, `delete`, `glob`, `grep`, `execute`) plus the shared `search`, `fetch_url`,
   `run_query` from `src/tools.py`. `ask_human` is planner-only. `run_query` is for
   application/workspace SQLite files only; it refuses the project store
   (`.stigmergy/stigmergy.db`, `DB_PATH` override) with
@@ -146,10 +156,14 @@ execution exists. Today only the Builder's authoring step is isolated.
 **Planned**
 
 - Per-node skill restriction: a node's `skills` are declared and validated against the
-  envelope, but every instance still receives the same shared tool set, because
-  `HarnessProfile` exclusions are registered per provider, not per instance.
-- `execute` / `run_shell`: not in the envelope. A General node must not run commands
-  against the host; shell execution waits for a container-grade sandbox.
+  envelope, but every instance still receives the same shared tool set. The shared
+  provider `HarnessProfile` (registered via `ensure_harness_profile()` in `src/harness.py`,
+  called by each agent module) only disables the general-purpose subagent and excludes no
+  tools, and deepagents has no per-instance exclusion mechanism.
+- Sandboxed execution: General's `execute` currently runs on the host (cwd at the
+  workspace root, `inherit_env=False` scrubs the environment) and is not sandboxed;
+  `virtual_mode` does not restrict the shell. A container-grade sandbox is still
+  required for node execution.
 - Dynamic-graph execution: `GeneralNodeFactory` can build a per-node instance from a
   manifest, but nothing runs a compiled graph yet.
 

@@ -18,6 +18,11 @@ through checkpoints and static-graph state without a custom serializer.
 from __future__ import annotations
 
 from .changes import MUTATING_TOOLS, ChangeMiddleware
+from .filesystem import (
+    PLANNER_FILESYSTEM_TOOLS,
+    RESTRICTED_FILESYSTEM_TOOLS,
+    restricted_filesystem_middleware,
+)
 from .read_cache import (
     DEFAULT_READ_LIMIT,
     DEFAULT_READ_OFFSET,
@@ -35,7 +40,10 @@ __all__ = [
     "DEFAULT_READ_OFFSET",
     "MAX_CACHED_FILE_BYTES",
     "MUTATING_TOOLS",
+    "PLANNER_FILESYSTEM_TOOLS",
     "READ_ANNOTATION_KEY",
+    "RESTRICTED_FILESYSTEM_TOOLS",
     "ReadCacheMiddleware",
+    "restricted_filesystem_middleware",
     "workspace_middlewares",
 ]

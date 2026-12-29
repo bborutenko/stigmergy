@@ -69,22 +69,29 @@ Callers that need the network guarantee must check `sandbox-exec` themselves;
 - **Not a security boundary.** It assumes the generated code is a fallible model's
   output, not an adversary with knowledge of the host. There is no seccomp, no user
   namespace, no filesystem confinement beyond the working directory and no memory cap.
-- **Authoring only.** Nothing here protects General agents during a dynamic-graph run;
-  that execution path does not exist yet.
+- **Authoring only.** Nothing here protects General agents during a dynamic-graph run,
+  nor the Planner's `execute` tool. A General instance's `execute` and the Planner's
+  read-only `execute` run on the host via `LocalShellBackend` (working directory at the
+  workspace root, `inherit_env=False` scrubs the environment) and are **not sandboxed**;
+  this is a temporary deviation, and node isolation is planned.
 - **Filesystem writes are not confined.** The child's working directory is the workspace,
   but the profile allows the default filesystem policy; code that writes an absolute path
   elsewhere is not stopped by this layer.
 - **Platform-specific.** The network deny profile is macOS `sandbox-exec`. On Linux the
   child runs without network isolation.
 
-A container is the documented next step, and is required before granting shell
-execution, package installation or multi-user access.
+A container is the documented next step, and is required before shell execution,
+package installation or multi-user access can be safely granted. Shell execution is
+already granted today — the General agent's `execute` and the Planner's read-only
+`execute` — and runs on the host; this is a temporary deviation, and a container-grade
+sandbox for node execution is planned.
 
 ---
 
 ## Planned
 
-- Extending the isolation to dynamic-graph node execution.
+- Extending the isolation to dynamic-graph node execution, including the General
+  agent's `execute` and `delete` tools, and the Planner's `execute`.
 - A container-based runner (the boundary the design actually needs before `execute` is
   ever granted).
 

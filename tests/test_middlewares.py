@@ -23,10 +23,13 @@ import middlewares
 import middlewares.changes
 import middlewares.read_cache
 from middlewares import (
+    PLANNER_FILESYSTEM_TOOLS,
     READ_ANNOTATION_KEY,
+    RESTRICTED_FILESYSTEM_TOOLS,
     ChangeMiddleware,
     ChangesState,
     ReadCacheMiddleware,
+    restricted_filesystem_middleware,
     workspace_middlewares,
 )
 from workspace import (
@@ -1097,3 +1100,42 @@ def test_format_changes_default_limit_is_at_most_max() -> None:
 
     assert f"Changes 1-{MAX_CHANGES_LIMIT} of {len(records)}" in text
 
+
+def test_restricted_filesystem_middleware_default_exposes_only_six_tools(
+    tmp_path: Path,
+) -> None:
+    backend = FilesystemBackend(root_dir=tmp_path)
+    middleware = restricted_filesystem_middleware(backend)
+
+    names = {tool.name for tool in middleware.tools}
+
+    assert names == set(RESTRICTED_FILESYSTEM_TOOLS)
+    assert len(names) == 6
+    assert "execute" not in names
+    assert "delete" not in names
+
+
+def test_restricted_filesystem_middleware_planner_allowlist_adds_execute_only(
+    tmp_path: Path,
+) -> None:
+    backend = FilesystemBackend(root_dir=tmp_path)
+    middleware = restricted_filesystem_middleware(backend, tools=PLANNER_FILESYSTEM_TOOLS)
+
+    names = {tool.name for tool in middleware.tools}
+
+    assert names == set(RESTRICTED_FILESYSTEM_TOOLS) | {"execute"}
+    assert "execute" in names
+    assert "delete" not in names
+
+
+def test_restricted_filesystem_middleware_default_is_unaffected_by_planner_call(
+    tmp_path: Path,
+) -> None:
+    backend = FilesystemBackend(root_dir=tmp_path)
+    restricted_filesystem_middleware(backend, tools=PLANNER_FILESYSTEM_TOOLS)
+
+    names = {tool.name for tool in restricted_filesystem_middleware(backend).tools}
+
+    assert "execute" not in names
+    assert "delete" not in names
+    assert set(RESTRICTED_FILESYSTEM_TOOLS) == names

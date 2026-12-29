@@ -4,22 +4,18 @@ One template, one instance per dynamic-graph node. Instances differ in their
 node instructions, in the skills the Builder grants them, and in the structured
 result schema the caller supplies.
 
-Shell execution stays disabled for General nodes: a General node must not run
-commands against the host, because the dynamic graph is generated at runtime
-(ARCHITECTURE §3, ``components/sandbox.md``). The sandbox in ``src/sandbox/``
-currently isolates only the Builder's authoring step, not node execution.
+A General node gets the full default deepagents filesystem tool set, including
+``execute`` (shell in the workspace) and ``delete``; the Planner, Builder and
+Judger narrow their own tool lists separately (the Planner keeps ``execute``
+for read-only inspection but not ``delete``; Builder and Judger have neither).
+Subagent spawning is disabled by the shared provider harness profile.
 """
 
 from __future__ import annotations
 
 from typing import Any
 
-from deepagents import (
-    GeneralPurposeSubagentProfile,
-    HarnessProfile,
-    create_deep_agent,
-    register_harness_profile,
-)
+from deepagents import create_deep_agent
 from langchain.agents.structured_output import ToolStrategy
 from langchain.chat_models import init_chat_model
 from langgraph.checkpoint.memory import MemorySaver
@@ -27,22 +23,17 @@ from langgraph.graph.state import CompiledStateGraph
 
 from contracts import NodeResult
 from config.settings import st
+from harness import ensure_harness_profile
 from middlewares import ChangesState, workspace_middlewares
 from tools import fetch_url, run_query, search
 from workspace import workspace_backend
 
 from . import prompts as pr
 
-# Same envelope as the planner: no recursive file deletion, no shell execution,
-# no subagent spawning. Registering the same key twice merges the profiles, so
-# importing the planner and the General template in one process is safe.
-register_harness_profile(
-    st.API_PROVIDER,
-    HarnessProfile(
-        excluded_tools=frozenset({"delete", "execute"}),
-        general_purpose_subagent=GeneralPurposeSubagentProfile(enabled=False),
-    ),
-)
+# Shared provider profile (subagent disabled; no excluded tools); the General
+# agent deliberately keeps the default FilesystemMiddleware, so `execute` and
+# `delete` remain available.
+ensure_harness_profile()
 
 memory = MemorySaver()
 

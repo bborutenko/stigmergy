@@ -45,6 +45,17 @@ def test_build_general_agent_with_extended_schema_compiles(general_agents) -> No
     assert isinstance(agent, CompiledStateGraph)
 
 
+def test_general_agent_exposes_execute_and_delete_but_not_task(general_agents) -> None:
+    from middlewares import RESTRICTED_FILESYSTEM_TOOLS
+    from tests.tool_surface import model_visible_tool_names
+
+    tools = model_visible_tool_names(general_agents.general)
+
+    assert {"execute", "delete"} <= tools
+    assert set(RESTRICTED_FILESYSTEM_TOOLS) <= tools
+    assert "task" not in tools
+
+
 def test_default_instructions_are_not_the_base_policy(general_agents) -> None:
     prompts = general_agents.pr
     assert prompts.DEFAULT_INSTRUCTIONS != prompts.SYSTEM_PROMPT

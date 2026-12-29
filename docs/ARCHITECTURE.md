@@ -31,7 +31,8 @@ The system is a **hybrid** of two graphs:
   second node). Its shape never changes between runs.
 - a **dynamic graph** — a LangGraph the **Builder** generates per run from the
   Planner's plan. It contains **General** agents as its nodes, may contain loops, and
-  is executed inside a **sandbox**.
+  is intended to be executed inside a **sandbox** (node isolation is still planned; today
+  a General node's `execute` tool runs on the host).
 
 So the fixed graph is the *scaffold*, and the model-generated dynamic graph is the
 *work*. The static graph guarantees the same five guarantees on every run:
@@ -98,8 +99,8 @@ There are exactly **four agent roles**:
                         │   General  General   General   ... one agent per node │
                         │   (skills/tools configured per node)                  │
                         └──────────────────────────────────────────────────────┘
-                                     executed inside the sandbox
-                                     under the step/token budget
+                          executed inside the sandbox (planned)
+                          under the step/token budget
 ```
 
 **Why two graphs.** The static graph is what makes the system *predictable*: you always
@@ -209,14 +210,16 @@ Key properties:
 
 | Agent | Graph | Model-facing? | Writes | Reads | Owns |
 |---|---|---|---|---|---|
-| **Planner** | static | yes | — (the harness persists its `Plan`, tasks and `plan.json`) | environment (files, web, application SQLite via `run_query`; the project store is refused) | the `Plan` |
+| **Planner** | static | yes | — (the harness persists its `Plan`, tasks and `plan.json`) | environment (files, web, application SQLite via `run_query`, read-only shell via `execute`; the project store is refused) | the `Plan` |
 | **Builder** | static | yes | via its tools: SQLite `graph_sources`, `check_results`, `graph_manifests`, `build_failures`, canonical artifacts | `Plan` | the authored source, the `GraphManifest`, the declared budget |
 | **Judger** | static | yes | — (the harness persists its `Verdict`) | SQLite `tasks`, `RunReport`, project store via its Judger-only `run_query` | the `Verdict` |
 | **General** | dynamic | yes | sandbox workspace (per-node); the harness persists its result in `RunReport.node_outputs` | node inputs; application SQLite via `run_query` (the project store is refused) | its node's output |
 
 Boundaries that the design depends on:
 
-- The **Planner never executes**. It may read, but it does not modify the project.
+- The **Planner never executes the plan**. It may read and run read-only shell
+  inspection through `execute` (prompt-enforced, not tool-enforced), but it does not
+  modify the project.
 - The **Builder never re-plans**. If the plan is wrong, the Judger loops back to the
   Planner; the Builder does not silently invent steps.
 - The **Judger never executes**. It validates; it does not fix.
@@ -270,7 +273,9 @@ tables and lifecycle.
   workspace SQLite files and refuses the project store path. Agents other than the
   Judger do not query stored run history.
 - **The sandbox** isolates the Builder's authoring step today; the same boundary for
-  dynamic-graph node execution is planned. See `components/sandbox.md`.
+  dynamic-graph node execution is planned. A General node's `execute` tool and the
+  Planner's read-only `execute` both run on the host and are not sandboxed. See
+  `components/sandbox.md`.
 - **The static graph runs outside the sandbox**; it orchestrates, it does not execute
   untrusted generated code.
 

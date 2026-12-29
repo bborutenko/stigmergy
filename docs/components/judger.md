@@ -141,8 +141,10 @@ harness persists the Judger's `Verdict` to SQLite; the agent does not write to t
 store.
 
 Read-only is enforced by `JUDGER_SYSTEM_PROMPT`, not by removing `write_file` /
-`edit_file`: the deepagents harness profile is registered per provider and merged
-globally, so excluding them here would remove them from every other agent too.
+`edit_file`: the shared provider harness profile registered by `ensure_harness_profile()`
+(`src/harness.py`) is keyed per provider and merged globally, excludes no tools, and
+disables the general-purpose subagent; excluding tools there would remove them from every
+other agent too.
 
 ---
 

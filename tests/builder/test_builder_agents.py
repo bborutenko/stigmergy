@@ -57,6 +57,34 @@ def test_build_builder_agent_constructs_a_compiled_graph(
     assert isinstance(agent, CompiledStateGraph)
 
 
+def test_builder_agent_exposes_only_restricted_filesystem_tools(
+    builder_agents, tmp_path: Path, sample_plan
+) -> None:
+    from middlewares import RESTRICTED_FILESYSTEM_TOOLS
+    from tests.tool_surface import model_visible_tool_names
+
+    store = SQLiteStore(":memory:")
+    store.start_run("run", "goal")
+    store.start_attempt("run", 1)
+    session = builder_agents.BuildSession(
+        plan=sample_plan,
+        run_id="run",
+        attempt=1,
+        store=store,
+        workspace=tmp_path,
+        max_repairs=5,
+        timeout_s=30.0,
+    )
+
+    agent = builder_agents.build_builder_agent(session=session)
+    tools = model_visible_tool_names(agent)
+
+    assert set(RESTRICTED_FILESYSTEM_TOOLS) <= tools
+    assert "execute" not in tools
+    assert "delete" not in tools
+    assert "task" not in tools
+
+
 def test_importing_builder_does_not_import_settings() -> None:
     code = (
         "import sys\n"

@@ -14,12 +14,7 @@ This is the same reason the Builder's "use write_graph" rule lives in its prompt
 
 from __future__ import annotations
 
-from deepagents import (
-    GeneralPurposeSubagentProfile,
-    HarnessProfile,
-    create_deep_agent,
-    register_harness_profile,
-)
+from deepagents import create_deep_agent
 from langchain.agents.structured_output import ToolStrategy
 from langchain.chat_models import init_chat_model
 from langgraph.checkpoint.memory import MemorySaver
@@ -27,7 +22,12 @@ from langgraph.graph.state import CompiledStateGraph
 
 from contracts import Verdict
 from config.settings import st
-from middlewares import ChangesState, workspace_middlewares
+from harness import ensure_harness_profile
+from middlewares import (
+    ChangesState,
+    restricted_filesystem_middleware,
+    workspace_middlewares,
+)
 from tools import judger_run_query, search
 from workspace import workspace_backend
 
@@ -35,17 +35,11 @@ from .prompts import JUDGER_SYSTEM_PROMPT
 from .session import JudgerSession
 from .tools import build_tools
 
-# Same trim as the planner, the Builder and the General template: no recursive
-# file deletion, no shell execution, no subagent spawning. The profile applies to
-# every model on this provider, so the Judger's read-only rule is enforced by
-# JUDGER_SYSTEM_PROMPT rather than by narrowing this set.
-register_harness_profile(
-    st.API_PROVIDER,
-    HarnessProfile(
-        excluded_tools=frozenset({"delete", "execute"}),
-        general_purpose_subagent=GeneralPurposeSubagentProfile(enabled=False),
-    ),
-)
+# Shared provider profile (subagent disabled; no excluded tools); this agent
+# narrows its own filesystem tools via restricted_filesystem_middleware (no
+# `execute`, no `delete`), so its read-only rule is enforced by
+# JUDGER_SYSTEM_PROMPT and by the tool list.
+ensure_harness_profile()
 
 memory = MemorySaver()
 
@@ -56,6 +50,7 @@ def build_judger_agent(*, session: JudgerSession) -> CompiledStateGraph:
     ``fetch_url`` is not offered: judging is a local, offline check of the files
     and artifacts this run left behind.
     """
+    backend = workspace_backend()
     return create_deep_agent(
         model=init_chat_model(st.judger_model, api_key=st.API_KEY),
         system_prompt=JUDGER_SYSTEM_PROMPT,
@@ -66,7 +61,10 @@ def build_judger_agent(*, session: JudgerSession) -> CompiledStateGraph:
         response_format=ToolStrategy(Verdict),
         checkpointer=memory,
         # Without a backend the file tools work on agent state, not the real folder.
-        backend=workspace_backend(),
+        backend=backend,
         state_schema=ChangesState,
-        middleware=workspace_middlewares(),
+        middleware=[
+            *workspace_middlewares(),
+            restricted_filesystem_middleware(backend),
+        ],
     )

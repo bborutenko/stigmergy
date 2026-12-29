@@ -72,7 +72,7 @@ def test_node_rejects_unknown_task_id(sample_plan: Plan) -> None:
 def test_node_rejects_skill_outside_envelope(sample_plan: Plan) -> None:
     workflow = _make_workflow(sample_plan)
     with pytest.raises(WorkflowError) as excinfo:
-        _add_node(workflow, "a", "1", skills=("execute",))
+        _add_node(workflow, "a", "1", skills=("ask_human",))
     _assert_code(excinfo, ErrorCode.E_SKILL_DENIED)
 
 

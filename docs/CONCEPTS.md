@@ -57,7 +57,8 @@ where it is introduced below.
 
 - **Planner** — the agent that turns the goal into a `Plan`. It may gather documents
   from the environment (local files, web pages, application SQLite via `run_query`;
-  the project store itself is Judger-only). It never executes the plan. Exposed today
+  the project store itself is Judger-only), and run read-only shell inspection via
+  `execute` (prompt-enforced). It never executes the plan. Exposed today
   as `planner_agent` in `src/planner/`. **(implemented; the static graph persists the
   plan to SQLite)**
 - **Builder** — the agent that turns a `Plan` into a validated `GraphManifest`. Its model
@@ -142,11 +143,15 @@ the vocabulary is complete.
   **(implemented)**
 - **Sandbox** — the isolated child process that runs one authoring attempt: `python -I`,
   a scrubbed environment with no API key, CPU and wall-clock limits, and network deny on
-  macOS. Isolating dynamic-graph node execution is **(planned)**.
+  macOS. Isolating dynamic-graph node execution is **(planned)**; a General node's
+  `execute` tool and the Planner's read-only `execute` currently run on the host and
+  are not sandboxed.
 - **Skills** — the per-node capability set declared in a `NodeManifest`: a subset of the
-  General envelope (`ls`, `read_file`, `write_file`, `edit_file`, `glob`, `grep`,
-  `search`, `fetch_url`, `run_query`; no shell execution or recursive delete). They are
-  declared and validated; **restricting an instance's actual tools is planned**.
+  General envelope (`ls`, `read_file`, `write_file`, `edit_file`, `delete`, `glob`, `grep`,
+  `execute`, `search`, `fetch_url`, `run_query`; `execute` runs shell commands in the
+  workspace and `delete` removes files). They are declared and validated; **restricting
+  an instance's actual tools is planned** — every General instance today receives the
+  full default tool set, and `execute` runs on the host, not in a sandbox.
 
 ---
 

@@ -55,6 +55,31 @@ def test_build_judger_agent_constructs_a_compiled_graph(
     assert isinstance(agent, CompiledStateGraph)
 
 
+def test_judger_agent_exposes_only_restricted_filesystem_tools(
+    judger_agents, tmp_path: Path, sample_plan
+) -> None:
+    from middlewares import RESTRICTED_FILESYSTEM_TOOLS
+    from tests.tool_surface import model_visible_tool_names
+
+    store = SQLiteStore(":memory:")
+    store.start_run("run", "goal")
+    store.start_attempt("run", 1)
+    session = judger_agents.JudgerSession(
+        plan=sample_plan,
+        run_id="run",
+        attempt=1,
+        store=store,
+    )
+
+    agent = judger_agents.build_judger_agent(session=session)
+    tools = model_visible_tool_names(agent)
+
+    assert set(RESTRICTED_FILESYSTEM_TOOLS) <= tools
+    assert "execute" not in tools
+    assert "delete" not in tools
+    assert "task" not in tools
+
+
 def test_judger_prompt_appends_the_database_guide_once() -> None:
     from judger.prompts import JUDGER_SYSTEM_PROMPT
     from storage.description import DATABASE_GUIDE
