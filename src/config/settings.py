@@ -1,5 +1,6 @@
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
+from uuid import uuid4
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -21,6 +22,9 @@ class Settings(BaseSettings):
     JUDGER_MODEL: str
     API_PROVIDER: str
     API_KEY: str
+    # Optional OpenAI-compatible endpoint base URL (e.g. OpenCode Go). Empty
+    # keeps the provider's default endpoint and the original client kwargs.
+    API_BASE_URL: str = ""
 
     # The builder's build loop: how many repairs one attempt may spend and how
     # long one sandboxed authoring pass may run. BUILD_MAX_ATTEMPTS is the
@@ -48,6 +52,23 @@ class Settings(BaseSettings):
     LOG_LEVEL: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
     LOG_MAX_BYTES: int = Field(default=5_000_000, ge=1)
     LOG_BACKUP_COUNT: int = Field(default=5, ge=0)
+
+    @property
+    def model_client_kwargs(self) -> dict[str, Any]:
+        """Keyword arguments for ``init_chat_model``.
+
+        Always carries the API key. With an ``API_BASE_URL`` set it also points
+        the client at that endpoint and adds the OpenCode Go session header
+        (a fresh per-model-instance id) and a User-Agent.
+        """
+        kwargs: dict[str, Any] = {"api_key": self.API_KEY}
+        if self.API_BASE_URL:
+            kwargs["base_url"] = self.API_BASE_URL
+            kwargs["default_headers"] = {
+                "x-opencode-session": f"ses_{uuid4().hex}",
+                "User-Agent": "stigmergy/1.0",
+            }
+        return kwargs
 
     @property
     def planner_model(self) -> str:

@@ -34,7 +34,7 @@ memory = MemorySaver()
 # strategy would depend on native JSON-schema support.
 _planner_backend = workspace_backend()
 planner = create_deep_agent(
-    model=init_chat_model(st.planner_model, api_key=st.API_KEY),
+    model=init_chat_model(st.planner_model, **st.model_client_kwargs),
     system_prompt=pr.SYSTEM_PROMPT,
     tools=[search, fetch_url, run_query, read_changes],
     response_format=ToolStrategy(Plan),

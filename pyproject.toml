@@ -18,6 +18,7 @@ dependencies = [
 
 [project.optional-dependencies]
 providers = [
+    "langchain-openai>=1.8.11",
     "langchain-openrouter>=0.3.0",
 ]
 

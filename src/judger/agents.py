@@ -52,7 +52,7 @@ def build_judger_agent(*, session: JudgerSession) -> CompiledStateGraph:
     """
     backend = workspace_backend()
     return create_deep_agent(
-        model=init_chat_model(st.judger_model, api_key=st.API_KEY),
+        model=init_chat_model(st.judger_model, **st.model_client_kwargs),
         system_prompt=JUDGER_SYSTEM_PROMPT,
         tools=[*build_tools(session), search, judger_run_query],
         # The verdict is a typed object, not prose. ToolStrategy is a tool call,

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -244,6 +245,66 @@ def test_log_backup_count_must_be_non_negative(value: int) -> None:
 
 def test_log_backup_count_accepts_zero_for_no_rotation() -> None:
     assert _settings(LOG_BACKUP_COUNT=0).LOG_BACKUP_COUNT == 0
+
+
+def _isolated_settings(**overrides: object):
+    from config.settings import Settings
+
+    values: dict[str, object] = {
+        "PLANNER_MODEL": "planner/model",
+        "GENERAL_MODEL": "general/model",
+        "BUILDER_MODEL": "builder/model",
+        "JUDGER_MODEL": "judger/model",
+        "API_PROVIDER": "testprovider",
+        "API_KEY": "offline-test-key",
+    }
+    values.update(overrides)
+    return Settings(_env_file=None, **values)
+
+
+# ----- model client kwargs -----
+
+
+def test_api_base_url_defaults_to_empty(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("API_BASE_URL", raising=False)
+    settings = _isolated_settings()
+
+    assert settings.API_BASE_URL == ""
+
+
+def test_model_client_kwargs_without_base_url_has_only_api_key() -> None:
+    settings = _settings(API_BASE_URL="")
+
+    kwargs = settings.model_client_kwargs
+
+    assert kwargs == {"api_key": "offline-test-key"}
+    assert "base_url" not in kwargs
+    assert "default_headers" not in kwargs
+
+
+def test_model_client_kwargs_with_base_url_adds_endpoint_and_headers() -> None:
+    base_url = "https://opencode.ai/inference/go/openai/v1"
+    settings = _settings(API_BASE_URL=base_url)
+
+    kwargs = settings.model_client_kwargs
+
+    assert kwargs["api_key"] == "offline-test-key"
+    assert kwargs["base_url"] == base_url
+    assert set(kwargs) == {"api_key", "base_url", "default_headers"}
+    headers = kwargs["default_headers"]
+    assert headers["User-Agent"] == "stigmergy/1.0"
+    assert re.fullmatch(r"ses_[0-9a-f]{32}", headers["x-opencode-session"])
+
+
+def test_model_client_kwargs_generates_a_fresh_session_header_per_call() -> None:
+    settings = _settings(API_BASE_URL="https://opencode.ai/inference/go/openai/v1")
+
+    first = settings.model_client_kwargs["default_headers"]["x-opencode-session"]
+    second = settings.model_client_kwargs["default_headers"]["x-opencode-session"]
+
+    assert re.fullmatch(r"ses_[0-9a-f]{32}", first)
+    assert re.fullmatch(r"ses_[0-9a-f]{32}", second)
+    assert first != second
 
 
 def test_importing_config_alone_does_not_import_settings() -> None:

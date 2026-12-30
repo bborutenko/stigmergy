@@ -85,6 +85,62 @@ def test_builder_agent_exposes_only_restricted_filesystem_tools(
     assert "task" not in tools
 
 
+def test_builder_agent_forwards_model_client_kwargs(
+    builder_agents, tmp_path: Path, sample_plan, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    sentinel_kwargs = {
+        "api_key": "offline-test-key",
+        "base_url": "https://example.invalid/v1",
+        "default_headers": {
+            "x-opencode-session": "ses_" + "0" * 32,
+            "User-Agent": "stigmergy/1.0",
+        },
+    }
+    captured: dict[str, object] = {}
+    model_sentinel = object()
+
+    def fake_init_chat_model(model: str, **kwargs):
+        captured["model"] = model
+        captured["kwargs"] = kwargs
+        return model_sentinel
+
+    def fake_create_deep_agent(**kwargs):
+        captured["agent_model"] = kwargs["model"]
+        return object()
+
+    monkeypatch.setattr(builder_agents, "init_chat_model", fake_init_chat_model)
+    monkeypatch.setattr(builder_agents, "create_deep_agent", fake_create_deep_agent)
+    monkeypatch.setattr(
+        builder_agents,
+        "st",
+        SimpleNamespace(
+            builder_model="openrouter:builder/model",
+            model_client_kwargs=sentinel_kwargs,
+        ),
+    )
+
+    store = SQLiteStore(":memory:")
+    store.start_run("run", "goal")
+    store.start_attempt("run", 1)
+    session = builder_agents.BuildSession(
+        plan=sample_plan,
+        run_id="run",
+        attempt=1,
+        store=store,
+        workspace=tmp_path,
+        max_repairs=5,
+        timeout_s=30.0,
+    )
+
+    builder_agents.build_builder_agent(session=session)
+
+    assert captured["model"] == "openrouter:builder/model"
+    assert captured["kwargs"] == sentinel_kwargs
+    assert captured["agent_model"] is model_sentinel
+
+
 def test_importing_builder_does_not_import_settings() -> None:
     code = (
         "import sys\n"

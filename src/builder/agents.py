@@ -40,7 +40,7 @@ def build_builder_agent(*, session: BuildSession) -> CompiledStateGraph:
     """Build the Builder agent bound to ``session`` and one build attempt."""
     backend = workspace_backend()
     return create_deep_agent(
-        model=init_chat_model(st.builder_model, api_key=st.API_KEY),
+        model=init_chat_model(st.builder_model, **st.model_client_kwargs),
         system_prompt=BUILDER_SYSTEM_PROMPT,
         tools=build_tools(session),
         checkpointer=memory,

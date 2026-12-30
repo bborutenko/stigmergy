@@ -53,7 +53,7 @@ def build_general_agent(
     system_prompt = pr.SYSTEM_PROMPT + "\nNODE INSTRUCTIONS\n" + instructions.strip() + "\n"
 
     return create_deep_agent(
-        model=init_chat_model(st.general_model, api_key=st.API_KEY),
+        model=init_chat_model(st.general_model, **st.model_client_kwargs),
         system_prompt=system_prompt,
         # The filesystem tools come from deepagents; these three are the shared
         # custom ones.
