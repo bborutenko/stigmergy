@@ -320,6 +320,37 @@ def configure_git_safe_directory(container: Any, workdir: str) -> None:
         )
 
 
+def configure_apt_mirror(container: Any, mirror: str) -> None:
+    """Point the container's Ubuntu apt sources at ``mirror`` before init.
+
+    FeatureBench's runtime init runs ``apt-get update``; images built with a
+    distant default mirror can make that step take tens of minutes. Opt in with
+    STIGMERGY_FB_APT_MIRROR, e.g. http://archive.ubuntu.com/ubuntu.
+    """
+    normalized = mirror.rstrip("/")
+    if not normalized.startswith(("http://", "https://")):
+        raise BenchmarkError(
+            f"STIGMERGY_FB_APT_MIRROR must be an http(s) URL, got {mirror!r}"
+        )
+    if any(ch in normalized for ch in ("|", " ", "\t", "\n")):
+        raise BenchmarkError(
+            f"STIGMERGY_FB_APT_MIRROR contains unsupported characters: {mirror!r}"
+        )
+    result = container.exec_run(
+        [
+            "sed",
+            "-i",
+            f"s|http://mirrors.aliyun.com/ubuntu|{normalized}|g",
+            "/etc/apt/sources.list",
+        ]
+    )
+    if getattr(result, "exit_code", 1) != 0:
+        raise BenchmarkError(
+            f"failed to configure apt mirror {normalized!r}: "
+            f"{_exec_output_text(result).strip()}"
+        )
+
+
 def restore_workspace_ownership(container: Any, workdir: str) -> bool:
     """Chown the workspace back to the host user before host-side cleanup.
 
@@ -949,6 +980,9 @@ def run_pipeline(args: argparse.Namespace) -> int:
         )
 
         configure_git_safe_directory(container, workdir)
+        apt_mirror = os.environ.get("STIGMERGY_FB_APT_MIRROR", "").strip()
+        if apt_mirror:
+            configure_apt_mirror(container, apt_mirror)
 
         handler = RuntimeHandler(cm, logger)
         init_log = paths.artifacts / "runtime_init.log"
