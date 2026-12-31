@@ -104,6 +104,15 @@ def build_parser() -> argparse.ArgumentParser:
         help="Debug only: do not disconnect the container from Docker networks after init.",
     )
     parser.add_argument(
+        "--allow-gpu",
+        action="store_true",
+        help=(
+            "Allow tasks whose FeatureBench runtime config has need_gpu=true. "
+            "Requires a working NVIDIA Container Toolkit setup; without this flag "
+            "GPU tasks are refused."
+        ),
+    )
+    parser.add_argument(
         "--allow-pull",
         action="store_true",
         help="Pull the task image if it is not already present locally.",
@@ -218,10 +227,13 @@ def load_task_row(split: str, instance_id: str) -> dict[str, Any]:
     )
 
 
-def build_task_instance(row: dict[str, Any]) -> tuple[Any, dict[str, Any]]:
+def build_task_instance(
+    row: dict[str, Any], *, allow_gpu: bool = False
+) -> tuple[Any, dict[str, Any]]:
     """Build a FeatureBench TaskInstance and its Docker runtime config.
 
-    Refuses GPU tasks: the smoke pipeline is CPU-only.
+    GPU tasks are refused unless ``allow_gpu`` is set: the default pipeline is
+    CPU-only, while a host with NVIDIA Container Toolkit can opt in.
     """
     from featurebench.infer.models import TaskInstance  # type: ignore[import-not-found]
 
@@ -235,10 +247,10 @@ def build_task_instance(row: dict[str, Any]) -> tuple[Any, dict[str, Any]]:
         raise BenchmarkError(f"invalid FeatureBench task row for {instance_id!r}: {exc}") from exc
 
     config = instance.get_docker_runtime_config()
-    if config.get("need_gpu"):
+    if config.get("need_gpu") and not allow_gpu:
         raise BenchmarkError(
             f"task {instance_id!r} requires a GPU (need_gpu=true); "
-            "this adapter only supports CPU-only tasks"
+            "pass --allow-gpu to run GPU tasks"
         )
     return instance, dict(config)
 
@@ -842,7 +854,9 @@ def run_pipeline(args: argparse.Namespace) -> int:
 
     try:
         row = load_task_row(args.split, args.task_id)
-        instance, _runtime_config = build_task_instance(row)
+        instance, _runtime_config = build_task_instance(
+            row, allow_gpu=bool(args.allow_gpu)
+        )
         instance_id = str(instance.instance_id)
         image_name = str(instance.image_name)
         diagnostics["instance_id"] = instance_id

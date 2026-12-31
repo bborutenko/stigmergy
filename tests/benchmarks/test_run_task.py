@@ -221,6 +221,52 @@ def test_build_task_instance_refuses_gpu_tasks(
         run_task_module.build_task_instance(row)
 
 
+def test_build_task_instance_allows_gpu_tasks_when_opted_in(
+    run_task_module: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls, _state = _install_fake_task_instance(monkeypatch, config={"need_gpu": True})
+    row = {"instance_id": "owner__repo-9.lv1"}
+
+    instance, config = run_task_module.build_task_instance(row, allow_gpu=True)
+
+    assert len(calls) == 1
+    assert calls[0]["instance_id"] == "owner__repo-9.lv1"
+    assert instance.instance_id == "owner__repo-9.lv1"
+    assert config == {"need_gpu": True}
+
+
+def test_build_parser_allow_gpu_flag_defaults_false(
+    run_task_module: Any,
+) -> None:
+    parser = run_task_module.build_parser()
+
+    args = parser.parse_args(["--split", "lite", "--task-id", "owner__repo-1.lv1"])
+    assert args.allow_gpu is False
+
+    enabled = parser.parse_args(
+        ["--split", "lite", "--task-id", "owner__repo-1.lv1", "--allow-gpu"]
+    )
+    assert enabled.allow_gpu is True
+
+
+def test_main_passes_allow_gpu_from_cli_to_pipeline(
+    run_task_module: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    captured: list[Any] = []
+
+    def fake_run_pipeline(args: Any) -> int:
+        captured.append(args)
+        return 0
+
+    monkeypatch.setattr(run_task_module, "run_pipeline", fake_run_pipeline)
+
+    assert run_task_module.main(
+        ["--split", "lite", "--task-id", "owner__repo-1.lv1", "--allow-gpu"]
+    ) == 0
+    assert len(captured) == 1
+    assert captured[0].allow_gpu is True
+
+
 def test_build_task_instance_wraps_task_instance_validation_error(
     run_task_module: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:

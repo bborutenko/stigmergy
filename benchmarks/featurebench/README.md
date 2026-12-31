@@ -53,7 +53,8 @@ uv run --project <repo> --no-sync python benchmarks/featurebench/stigmergy_mcp_i
 
 1. **Load task row** from `LiberCoders/FeatureBench`, split given by `--split`, revision
    `v1.1`, by `instance_id`. The level is derived from the `.lv1` / `.lv2` suffix.
-2. **Refuse GPU tasks** (`need_gpu=true`); only CPU-only tasks are supported.
+2. **Check GPU requirement** (`need_gpu=true`): GPU tasks are refused by default and
+   allowed only when `--allow-gpu` is passed (requires a working NVIDIA Container Toolkit).
 3. **Check the task image** locally; pull only with `--allow-pull`.
 4. **Prepare run directories** (`workspace/`, `artifacts/`, `eval/`). The run directory
    must not exist non-empty.
@@ -142,6 +143,7 @@ report), `workspace_removed`, `success`, `adapter_error`.
 | `--overall-timeout-s` | `3600` | Overall Stigmergy invocation timeout. |
 | `--model-name` | `stigmergy-deepseek-v4.1-flash` | `model_name_or_path` recorded in `predictions.jsonl`. |
 | `--keep-network` | off | Debug only: do not disconnect the container from networks after init. |
+| `--allow-gpu` | off | Allow tasks with `need_gpu=true` (requires NVIDIA Container Toolkit). |
 | `--allow-pull` | off | Pull the task image if it is not present locally. |
 | `--skip-eval` | off | Skip `fb eval` after patch extraction. |
 | `--keep-workspace` | off | Keep `<run-dir>/workspace` after patch extraction. |
@@ -202,7 +204,7 @@ fraction of tests passed. **Stigmergy's own Judger verdict (`status`, `passed` i
 | --- | --- |
 | Image missing locally, `--allow-pull` not set | Stops before creating a container; prints the `docker pull` command. |
 | Run directory exists and is non-empty | Stops before doing anything (`choose a new --run-dir`). |
-| `need_gpu=true` task | Refused (CPU-only adapter). |
+| `need_gpu=true` task without `--allow-gpu` | Refused; passing `--allow-gpu` requires a GPU-enabled Docker host. |
 | `initialize_runtime` returns false | Stops; stderr carries the log tail; see `runtime_init.log`. |
 | Post-init sanity check fails | Stops with the specific check in `adapter_error`. |
 | Network still attached after disconnect | Stops; `--keep-network` skips disconnection entirely. |
@@ -216,11 +218,12 @@ fraction of tests passed. **Stigmergy's own Judger verdict (`status`, `passed` i
 
 - FeatureBench images are large: roughly 10–19 GB compressed, and about 28 GB on disk for
   the metaflow smoke image. Pull one image at a time.
-- `lite` contains only 11 CPU-only tasks (mlflow ×7, metaflow ×1, astropy ×2, pydantic
-  ×1); `fast` has 100 CPU-only tasks.
+- `lite` has 30 tasks: 11 CPU-only (mlflow ×7, metaflow ×1, astropy ×2, pydantic ×1)
+  and 19 with `need_gpu=true`; `fast` has 100 tasks.
+- GPU tasks require an NVIDIA GPU, Docker with `nvidia-container-runtime`, and
+  `nvidia-container-toolkit`; pass `--allow-gpu` to opt in.
 - The adapter never pulls an image unless `--allow-pull` is passed.
 - `runs/` is gitignored.
-- No GPU support: GPU tasks are rejected before container creation.
 
 ## Isolation and leakage rules
 
