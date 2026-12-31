@@ -1169,6 +1169,94 @@ def test_configure_git_safe_directory_raises_with_output_on_failure(
     assert expected_fragment in message
 
 
+@pytest.mark.parametrize(
+    ("mirror", "expected_url"),
+    [
+        ("http://archive.ubuntu.com/ubuntu", "http://archive.ubuntu.com/ubuntu"),
+        ("http://archive.ubuntu.com/ubuntu/", "http://archive.ubuntu.com/ubuntu"),
+        ("https://mirror.example.org/ubuntu///", "https://mirror.example.org/ubuntu"),
+    ],
+)
+def test_configure_apt_mirror_rewrites_sources_with_normalized_mirror(
+    run_task_module: Any, mirror: str, expected_url: str
+) -> None:
+    container = _FakeContainer(_FakeExecResult(0, b""))
+
+    run_task_module.configure_apt_mirror(container, mirror)
+
+    assert container.calls == [
+        [
+            "sed",
+            "-i",
+            f"s|http://mirrors.aliyun.com/ubuntu|{expected_url}|g",
+            "/etc/apt/sources.list",
+        ]
+    ]
+
+
+@pytest.mark.parametrize(
+    "mirror",
+    [
+        "",
+        "archive.ubuntu.com/ubuntu",
+        "ftp://archive.ubuntu.com/ubuntu",
+        " //archive.ubuntu.com/ubuntu",
+    ],
+)
+def test_configure_apt_mirror_rejects_non_http_scheme(
+    run_task_module: Any, mirror: str
+) -> None:
+    container = _FakeContainer(_FakeExecResult(0, b""))
+
+    with pytest.raises(run_task_module.BenchmarkError, match="http"):
+        run_task_module.configure_apt_mirror(container, mirror)
+
+    assert container.calls == []
+
+
+@pytest.mark.parametrize(
+    "mirror",
+    [
+        "http://mirror|evil/ubuntu",
+        "http://mirror evil/ubuntu",
+        "http://mirror\tevil/ubuntu",
+        "http://mirror\nevil/ubuntu",
+    ],
+)
+def test_configure_apt_mirror_rejects_unsupported_characters(
+    run_task_module: Any, mirror: str
+) -> None:
+    container = _FakeContainer(_FakeExecResult(0, b""))
+
+    with pytest.raises(run_task_module.BenchmarkError, match="unsupported characters"):
+        run_task_module.configure_apt_mirror(container, mirror)
+
+    assert container.calls == []
+
+
+@pytest.mark.parametrize(
+    ("output", "expected_fragment"),
+    [
+        (b"sed: can't read /etc/apt/sources.list\n", "sed: can't read /etc/apt/sources.list"),
+        ("sed: permission denied\n", "sed: permission denied"),
+        (None, ""),
+    ],
+)
+def test_configure_apt_mirror_raises_with_decoded_output_on_failure(
+    run_task_module: Any,
+    output: Any,
+    expected_fragment: str,
+) -> None:
+    container = _FakeContainer(_FakeExecResult(1, output))
+
+    with pytest.raises(run_task_module.BenchmarkError) as excinfo:
+        run_task_module.configure_apt_mirror(container, "http://archive.ubuntu.com/ubuntu/")
+
+    message = str(excinfo.value)
+    assert "http://archive.ubuntu.com/ubuntu" in message
+    assert expected_fragment in message
+
+
 def test_restore_workspace_ownership_chowns_to_host_uid_and_gid(
     run_task_module: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
