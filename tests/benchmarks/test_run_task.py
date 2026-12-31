@@ -8,6 +8,7 @@ a fake in ``sys.modules`` for the single test that imports it.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import subprocess
 import sys
@@ -1104,3 +1105,126 @@ time.sleep(60)
         time.sleep(0.1)
     assert not _pid_is_alive(pids["parent"]), "timed-out parent process survived"
     assert not _pid_is_alive(pids["child"]), "child in process group survived"
+
+
+# ------------------------------------------------------------ docker helpers
+
+
+class _FakeExecResult:
+    def __init__(self, exit_code: int, output: Any = b"") -> None:
+        self.exit_code = exit_code
+        self.output = output
+
+
+class _FakeContainer:
+    def __init__(
+        self,
+        result: _FakeExecResult | None = None,
+        error: Exception | None = None,
+    ) -> None:
+        self.calls: list[list[str]] = []
+        self._result = result
+        self._error = error
+
+    def exec_run(self, command: list[str]) -> _FakeExecResult:
+        self.calls.append(command)
+        if self._error is not None:
+            raise self._error
+        assert self._result is not None
+        return self._result
+
+
+def test_configure_git_safe_directory_marks_workdir_as_safe(
+    run_task_module: Any,
+) -> None:
+    container = _FakeContainer(_FakeExecResult(0, b""))
+
+    run_task_module.configure_git_safe_directory(container, "/testbed")
+
+    assert container.calls == [
+        ["git", "config", "--global", "--add", "safe.directory", "/testbed"]
+    ]
+
+
+@pytest.mark.parametrize(
+    ("output", "expected_fragment"),
+    [
+        (b"fatal: could not lock config file\n", "fatal: could not lock config file"),
+        ("fatal: str output\n", "fatal: str output"),
+        (None, ""),
+    ],
+)
+def test_configure_git_safe_directory_raises_with_output_on_failure(
+    run_task_module: Any,
+    output: Any,
+    expected_fragment: str,
+) -> None:
+    container = _FakeContainer(_FakeExecResult(128, output))
+
+    with pytest.raises(run_task_module.BenchmarkError) as excinfo:
+        run_task_module.configure_git_safe_directory(container, "/testbed")
+
+    message = str(excinfo.value)
+    assert "/testbed" in message
+    assert expected_fragment in message
+
+
+def test_restore_workspace_ownership_chowns_to_host_uid_and_gid(
+    run_task_module: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(os, "getuid", lambda: 1000)
+    monkeypatch.setattr(os, "getgid", lambda: 2000)
+    container = _FakeContainer(_FakeExecResult(0, b""))
+
+    restored = run_task_module.restore_workspace_ownership(container, "/testbed")
+
+    assert restored is True
+    assert container.calls == [["chown", "-R", "1000:2000", "/testbed"]]
+
+
+def test_restore_workspace_ownership_returns_false_and_warns_on_nonzero_exit(
+    run_task_module: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setattr(os, "getuid", lambda: 1000)
+    monkeypatch.setattr(os, "getgid", lambda: 2000)
+    container = _FakeContainer(
+        _FakeExecResult(1, b"chown: changing ownership: Operation not permitted\n")
+    )
+
+    with caplog.at_level(logging.WARNING):
+        restored = run_task_module.restore_workspace_ownership(container, "/testbed")
+
+    assert restored is False
+    assert "1000:2000" in caplog.text
+    assert "chown: changing ownership: Operation not permitted" in caplog.text
+
+
+def test_restore_workspace_ownership_returns_false_and_warns_when_exec_raises(
+    run_task_module: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setattr(os, "getuid", lambda: 1000)
+    monkeypatch.setattr(os, "getgid", lambda: 2000)
+    container = _FakeContainer(error=RuntimeError("container is gone"))
+
+    with caplog.at_level(logging.WARNING):
+        restored = run_task_module.restore_workspace_ownership(container, "/testbed")
+
+    assert restored is False
+    assert "container is gone" in caplog.text
+
+
+def test_restore_workspace_ownership_returns_false_without_posix_ids(
+    run_task_module: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delattr(os, "getuid")
+    monkeypatch.delattr(os, "getgid")
+    container = _FakeContainer(_FakeExecResult(0, b""))
+
+    restored = run_task_module.restore_workspace_ownership(container, "/testbed")
+
+    assert restored is False
+    assert container.calls == []
