@@ -32,7 +32,8 @@ The system is a **hybrid** of two graphs:
 - a **dynamic graph** — a LangGraph the **Builder** generates per run from the
   Planner's plan. It contains **General** agents as its nodes, may contain loops, and
   is intended to be executed inside a **sandbox** (node isolation is still planned; today
-  a General node's `execute` tool runs on the host).
+  a General node's `execute` tool runs on the host by default, or via `docker exec` in a
+  running container when the opt-in Docker execution backend is configured).
 
 So the fixed graph is the *scaffold*, and the model-generated dynamic graph is the
 *work*. The static graph guarantees the same five guarantees on every run:
@@ -274,8 +275,11 @@ tables and lifecycle.
   Judger do not query stored run history.
 - **The sandbox** isolates the Builder's authoring step today; the same boundary for
   dynamic-graph node execution is planned. A General node's `execute` tool and the
-  Planner's read-only `execute` both run on the host and are not sandboxed. See
-  `components/sandbox.md`.
+  Planner's read-only `execute` both run on the host by default and are not sandboxed.
+  With `STIGMERGY_EXEC_BACKEND=docker` and a configured container/workdir, `execute`
+  runs via `docker exec` in that running container while file tools stay on the host;
+  startup checks fail closed. See `components/sandbox.md` and the README section
+  "Shell execution backends".
 - **The static graph runs outside the sandbox**; it orchestrates, it does not execute
   untrusted generated code.
 

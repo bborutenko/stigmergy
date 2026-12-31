@@ -20,6 +20,7 @@ from .changes import (
     file_stat,
     stat_fingerprint,
 )
+from .docker_exec import DockerEnvironmentError, DockerExecBackend
 from .extraction import extract_changes
 from .formatting import (
     DEFAULT_CHANGES_LIMIT,
@@ -37,6 +38,8 @@ from .paths import (
 __all__ = [
     "ChangeRecord",
     "DEFAULT_CHANGES_LIMIT",
+    "DockerEnvironmentError",
+    "DockerExecBackend",
     "MAX_CHANGES_LIMIT",
     "MAX_CHANGES_OUTPUT_CHARS",
     "MAX_DIFF_CHARS",

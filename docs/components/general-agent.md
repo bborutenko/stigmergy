@@ -6,8 +6,10 @@
 a default `general` instance plus `build_general_agent(*, instructions, output_schema)`
 for per-node instances, returning a structured `NodeResult` (or a node-specific
 subclass). Per-node **skill restriction** is **(planned)**; skills are declared in the
-manifest but not yet enforced. A General instance can run shell commands on the host
-through deepagents' `execute`; execution **inside the sandbox** is **(planned)**.
+manifest but not yet enforced. A General instance can run shell commands through
+deepagents' `execute`: on the host by default, or via `docker exec` in a running
+container when `STIGMERGY_EXEC_BACKEND=docker` is configured (see README "Shell
+execution backends"). Execution **inside the sandbox** is **(planned)**.
 
 ---
 
@@ -65,9 +67,13 @@ validated, but it does not yet narrow the tools the instance receives; every Gen
 instance gets the full default tool set.
 
 `execute` runs on the host through `LocalShellBackend` with the working directory at the
-workspace root. `virtual_mode` confines only the filesystem tools; it does not restrict
-the shell. `inherit_env=False` scrubs the inherited environment so the shell does not see
-the process's secrets.
+workspace root by default. `virtual_mode` confines only the filesystem tools; it does not
+restrict the shell. `inherit_env=False` scrubs the inherited environment so the shell
+does not see the process's secrets. With `STIGMERGY_EXEC_BACKEND=docker`, `execute` runs
+through `DockerExecBackend` via `docker exec` in an already-running container whose
+working directory is bind-mounted from the workspace root; file tools stay on the host
+and startup checks fail closed. See the README section "Shell execution backends" and
+`benchmarks/featurebench/README.md`.
 
 Typical General variants:
 
@@ -102,8 +108,9 @@ harness persists its structured result into the run's `RunReport.node_outputs`.
 
 It will run **inside the sandbox** (`components/sandbox.md`) once dynamic-graph
 execution exists. Today only the Builder's authoring step is isolated; General node
-execution, including `execute`, runs on the host and is not sandboxed. The Planner's
-read-only `execute` is likewise unsandboxed on the host.
+execution, including `execute`, runs on the host by default and is not sandboxed (or in
+a configured Docker container when the opt-in Docker execution backend is enabled). The
+Planner's read-only `execute` is likewise unsandboxed on the host.
 
 ---
 
@@ -160,10 +167,11 @@ read-only `execute` is likewise unsandboxed on the host.
   provider `HarnessProfile` (registered via `ensure_harness_profile()` in `src/harness.py`,
   called by each agent module) only disables the general-purpose subagent and excludes no
   tools, and deepagents has no per-instance exclusion mechanism.
-- Sandboxed execution: General's `execute` currently runs on the host (cwd at the
+- Sandboxed execution: General's `execute` runs on the host by default (cwd at the
   workspace root, `inherit_env=False` scrubs the environment) and is not sandboxed;
-  `virtual_mode` does not restrict the shell. A container-grade sandbox is still
-  required for node execution.
+  `virtual_mode` does not restrict the shell. The opt-in Docker backend
+  (`STIGMERGY_EXEC_BACKEND=docker`) runs only `execute` in a running container; file
+  tools stay on the host. A container-grade sandbox is still required for node execution.
 - Dynamic-graph execution: `GeneralNodeFactory` can build a per-node instance from a
   manifest, but nothing runs a compiled graph yet.
 

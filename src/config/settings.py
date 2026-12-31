@@ -1,8 +1,8 @@
-from pathlib import Path
-from typing import Any, Literal
+from pathlib import Path, PurePosixPath
+from typing import Annotated, Any, Literal
 from uuid import uuid4
 
-from pydantic import Field
+from pydantic import AliasChoices, Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # The repository's own .env, resolved from this file rather than the process
@@ -43,6 +43,48 @@ class Settings(BaseSettings):
     # so a value here is the fallback.
     WORKSPACE_ROOT: str = "."
 
+    # Where the shell tool runs. "local" executes on the host as before; "docker"
+    # executes inside an already-running container whose working directory is
+    # bind-mounted from WORKSPACE_ROOT. Settings only describes the choice and
+    # validates the configuration; the Docker checks live in the backend.
+    EXEC_BACKEND: Annotated[
+        Literal["local", "docker"],
+        Field(
+            default="local",
+            validation_alias=AliasChoices(
+                "STIGMERGY_EXEC_BACKEND", "EXEC_BACKEND", "exec_backend"
+            ),
+        ),
+    ] = "local"
+    DOCKER_CONTAINER: Annotated[
+        str,
+        Field(
+            default="",
+            validation_alias=AliasChoices(
+                "STIGMERGY_DOCKER_CONTAINER", "DOCKER_CONTAINER", "docker_container"
+            ),
+        ),
+    ] = ""
+    DOCKER_WORKDIR: Annotated[
+        str,
+        Field(
+            default="/testbed",
+            validation_alias=AliasChoices(
+                "STIGMERGY_DOCKER_WORKDIR", "DOCKER_WORKDIR", "docker_workdir"
+            ),
+        ),
+    ] = "/testbed"
+    DOCKER_TIMEOUT_S: Annotated[
+        int,
+        Field(
+            default=120,
+            ge=1,
+            validation_alias=AliasChoices(
+                "STIGMERGY_DOCKER_TIMEOUT_S", "DOCKER_TIMEOUT_S", "docker_timeout_s"
+            ),
+        ),
+    ] = 120
+
     # The SQLite database that holds runs, attempts and their artifacts. A
     # relative path resolves against the workspace root.
     DB_PATH: str = ".stigmergy/stigmergy.db"
@@ -52,6 +94,33 @@ class Settings(BaseSettings):
     LOG_LEVEL: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
     LOG_MAX_BYTES: int = Field(default=5_000_000, ge=1)
     LOG_BACKUP_COUNT: int = Field(default=5, ge=0)
+
+    @model_validator(mode="after")
+    def _validate_docker_backend(self) -> "Settings":
+        """Require a container and a safe absolute workdir in docker mode."""
+        if self.EXEC_BACKEND != "docker":
+            return self
+        if not self.DOCKER_CONTAINER.strip():
+            msg = (
+                "DOCKER_CONTAINER must be set to a non-empty container name "
+                "when EXEC_BACKEND='docker'"
+            )
+            raise ValueError(msg)
+        workdir = self.DOCKER_WORKDIR
+        if "\\" in workdir:
+            msg = f"DOCKER_WORKDIR must be a POSIX path, got {workdir!r}"
+            raise ValueError(msg)
+        if not workdir.startswith("/"):
+            msg = f"DOCKER_WORKDIR must be an absolute path, got {workdir!r}"
+            raise ValueError(msg)
+        parts = PurePosixPath(workdir).parts
+        if ".." in parts:
+            msg = f"DOCKER_WORKDIR must not contain '..', got {workdir!r}"
+            raise ValueError(msg)
+        if workdir.strip("/") == "":
+            msg = "DOCKER_WORKDIR must not be the filesystem root '/'"
+            raise ValueError(msg)
+        return self
 
     @property
     def model_client_kwargs(self) -> dict[str, Any]:

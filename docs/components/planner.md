@@ -42,8 +42,10 @@ The Planner sees this tool set: its filesystem tools come from a restricted
 `FilesystemMiddleware(backend=..., tools=[...])` whose allowlist is
 `PLANNER_FILESYSTEM_TOOLS` (`src/middlewares/filesystem.py`) — the six file tools `ls`, `read_file`,
 `write_file`, `edit_file`, `glob`, `grep` plus `execute`. It omits `delete` only, so
-`delete` is never reachable; `execute` is reachable and runs on the host (working
-directory at the workspace root, environment scrubbed via `inherit_env=False`).
+`delete` is never reachable; `execute` is reachable and runs on the host by default
+(working directory at the workspace root, environment scrubbed via `inherit_env=False`),
+or via `docker exec` in a running container when `STIGMERGY_EXEC_BACKEND=docker` is set
+(see the README section "Shell execution backends").
 Each agent module calls `ensure_harness_profile()` (`src/harness.py`), which registers the
 shared provider `HarnessProfile` (disables the general-purpose subagent `task`, excludes
 no tools). The Builder and Judger instead use
@@ -53,7 +55,7 @@ no tools). The Builder and Judger instead use
 |---|---|---|
 | `ls`, `read_file`, `glob`, `grep` | deepagents built-in | explore and read the project |
 | `write_file`, `edit_file` | deepagents built-in | present but **not used** by the planning policy |
-| `execute` | deepagents built-in (host shell) | read-only shell inspection; the prompt forbids modifying commands, but the tool itself is not restricted |
+| `execute` | deepagents built-in (host shell by default, or `docker exec` in Docker mode) | read-only shell inspection; the prompt forbids modifying commands, but the tool itself is not restricted |
 | `search` | `src/tools.py` (shared) | keyword search over local documents |
 | `fetch_url` | `src/tools.py` (shared) | fetch a web page or raw remote file |
 | `run_query` | `src/tools.py` (shared) | read-only SQL over an application/workspace SQLite DB (refuses the project store) |

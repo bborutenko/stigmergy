@@ -126,6 +126,57 @@ def _set_db(
     monkeypatch.setattr(settings.st, "DB_PATH", str(value))
 
 
+def test_workspace_backend_local_settings_return_local_shell(
+    monkeypatch: pytest.MonkeyPatch, _offline_settings, tmp_path: Path
+) -> None:
+    workspace = tmp_path / "project"
+    workspace.mkdir()
+    resolved = _set_root(monkeypatch, _offline_settings, workspace)
+    monkeypatch.setattr(_offline_settings.st, "EXEC_BACKEND", "local")
+    monkeypatch.setenv("STIGMERGY_FACTORY_TEST_SECRET", "leaked")
+
+    backend = workspace_backend()
+
+    assert isinstance(backend, LocalShellBackend)
+    assert backend.cwd == resolved
+    assert backend.virtual_mode is True
+    # inherit_env=False: the host environment is scrubbed from shell commands.
+    result = backend.execute("printenv STIGMERGY_FACTORY_TEST_SECRET")
+    assert "leaked" not in result.output
+
+
+def test_workspace_backend_docker_settings_construct_docker_backend(
+    monkeypatch: pytest.MonkeyPatch, _offline_settings, tmp_path: Path
+) -> None:
+    import workspace.paths as paths_module
+
+    workspace = tmp_path / "project"
+    workspace.mkdir()
+    resolved = _set_root(monkeypatch, _offline_settings, workspace)
+    monkeypatch.setattr(_offline_settings.st, "EXEC_BACKEND", "docker")
+    monkeypatch.setattr(_offline_settings.st, "DOCKER_CONTAINER", "c9")
+    monkeypatch.setattr(_offline_settings.st, "DOCKER_WORKDIR", "/work")
+    monkeypatch.setattr(_offline_settings.st, "DOCKER_TIMEOUT_S", 42)
+
+    captured: dict[str, object] = {}
+
+    class _FakeDockerBackend:
+        def __init__(self, **kwargs: object) -> None:
+            captured.update(kwargs)
+
+    monkeypatch.setattr(paths_module, "DockerExecBackend", _FakeDockerBackend)
+
+    backend = workspace_backend()
+
+    assert isinstance(backend, _FakeDockerBackend)
+    assert captured == {
+        "root_dir": resolved,
+        "container": "c9",
+        "workdir": "/work",
+        "timeout": 42,
+    }
+
+
 def test_db_path_resolves_a_relative_path_under_the_workspace(
     monkeypatch: pytest.MonkeyPatch, _offline_settings, tmp_path: Path
 ) -> None:

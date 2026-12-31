@@ -15,6 +15,8 @@ from pathlib import Path
 
 from deepagents.backends.local_shell import LocalShellBackend
 
+from .docker_exec import DockerExecBackend
+
 
 def workspace_root() -> Path:
     """The configured working root, as an absolute path.
@@ -41,18 +43,35 @@ def resolve_in_workspace(path: str) -> Path:
     return (workspace_root() / candidate).resolve()
 
 
-def workspace_backend() -> LocalShellBackend:
+def workspace_backend() -> LocalShellBackend | DockerExecBackend:
     """A real-disk deepagents backend rooted at the workspace.
 
     Without it ``create_deep_agent`` falls back to ``StateBackend``, whose file
     tools read and write agent state instead of the user's files. With
     ``virtual_mode`` the root is the whole filesystem for the filesystem tools,
-    so ``..`` and absolute paths cannot leave it. ``virtual_mode`` confines only
-    those filesystem tools: the shell ``execute`` tool runs on the host with its
-    working directory at the workspace root and is NOT restricted by
-    ``virtual_mode``. ``inherit_env=False`` scrubs the inherited environment so
-    the shell does not see the process's secrets.
+    so ``..`` and absolute paths cannot leave it.
+
+    The shell backend is chosen from ``EXEC_BACKEND`` (read at call time):
+
+    - ``"local"`` (default): :class:`LocalShellBackend`. File tools and the
+      shell ``execute`` tool both run on the host with the working directory at
+      the workspace root. ``virtual_mode`` confines only the file tools, not the
+      host shell, and ``inherit_env=False`` scrubs the inherited environment so
+      the shell does not see the process's secrets.
+    - ``"docker"``: :class:`DockerExecBackend`. File tools still run on the host
+      workspace, while ``execute`` runs inside the configured container at
+      ``DOCKER_WORKDIR`` (bind-mounted from the workspace root). Startup checks
+      run as the backend is constructed.
     """
+    from config.settings import st
+
+    if st.EXEC_BACKEND == "docker":
+        return DockerExecBackend(
+            root_dir=workspace_root(),
+            container=st.DOCKER_CONTAINER,
+            workdir=st.DOCKER_WORKDIR,
+            timeout=st.DOCKER_TIMEOUT_S,
+        )
     return LocalShellBackend(
         root_dir=workspace_root(), virtual_mode=True, inherit_env=False
     )

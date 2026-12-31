@@ -247,6 +247,25 @@ def test_log_backup_count_accepts_zero_for_no_rotation() -> None:
     assert _settings(LOG_BACKUP_COUNT=0).LOG_BACKUP_COUNT == 0
 
 
+# ----- execution backend / docker settings -----
+
+_DOCKER_ENV_VARS = (
+    "STIGMERGY_EXEC_BACKEND",
+    "EXEC_BACKEND",
+    "STIGMERGY_DOCKER_CONTAINER",
+    "DOCKER_CONTAINER",
+    "STIGMERGY_DOCKER_WORKDIR",
+    "DOCKER_WORKDIR",
+    "STIGMERGY_DOCKER_TIMEOUT_S",
+    "DOCKER_TIMEOUT_S",
+)
+
+
+def _clear_docker_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in _DOCKER_ENV_VARS:
+        monkeypatch.delenv(name, raising=False)
+
+
 def _isolated_settings(**overrides: object):
     from config.settings import Settings
 
@@ -260,6 +279,118 @@ def _isolated_settings(**overrides: object):
     }
     values.update(overrides)
     return Settings(_env_file=None, **values)
+
+
+def test_docker_exec_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
+    _clear_docker_env(monkeypatch)
+    settings = _isolated_settings()
+
+    assert settings.EXEC_BACKEND == "local"
+    assert settings.DOCKER_CONTAINER == ""
+    assert settings.DOCKER_WORKDIR == "/testbed"
+    assert settings.DOCKER_TIMEOUT_S == 120
+
+
+def test_docker_settings_load_from_prefixed_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _clear_docker_env(monkeypatch)
+    monkeypatch.setenv("STIGMERGY_EXEC_BACKEND", "docker")
+    monkeypatch.setenv("STIGMERGY_DOCKER_CONTAINER", "c1")
+
+    settings = _isolated_settings()
+
+    assert settings.EXEC_BACKEND == "docker"
+    assert settings.DOCKER_CONTAINER == "c1"
+
+
+def test_prefixed_environment_wins_over_unprefixed_names(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _clear_docker_env(monkeypatch)
+    monkeypatch.setenv("STIGMERGY_EXEC_BACKEND", "docker")
+    monkeypatch.setenv("EXEC_BACKEND", "local")
+    monkeypatch.setenv("STIGMERGY_DOCKER_CONTAINER", "prefixed")
+    monkeypatch.setenv("DOCKER_CONTAINER", "unprefixed")
+
+    settings = _isolated_settings()
+
+    assert settings.EXEC_BACKEND == "docker"
+    assert settings.DOCKER_CONTAINER == "prefixed"
+
+
+def test_docker_settings_accept_constructor_keyword_arguments(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _clear_docker_env(monkeypatch)
+
+    settings = _isolated_settings(
+        EXEC_BACKEND="docker",
+        DOCKER_CONTAINER="c2",
+        DOCKER_WORKDIR="/work",
+        DOCKER_TIMEOUT_S=5,
+    )
+
+    assert settings.EXEC_BACKEND == "docker"
+    assert settings.DOCKER_CONTAINER == "c2"
+    assert settings.DOCKER_WORKDIR == "/work"
+    assert settings.DOCKER_TIMEOUT_S == 5
+
+
+@pytest.mark.parametrize("value", ["", "   ", "\t\n"])
+def test_docker_mode_requires_a_non_empty_container(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    _clear_docker_env(monkeypatch)
+
+    with pytest.raises(ValidationError) as excinfo:
+        _isolated_settings(EXEC_BACKEND="docker", DOCKER_CONTAINER=value)
+
+    assert "DOCKER_CONTAINER" in str(excinfo.value)
+
+
+@pytest.mark.parametrize(
+    "value", ["relative", "/", "//", "/a/../b", "/a\\b"]
+)
+def test_docker_mode_rejects_unsafe_workdirs(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    _clear_docker_env(monkeypatch)
+
+    with pytest.raises(ValidationError) as excinfo:
+        _isolated_settings(
+            EXEC_BACKEND="docker", DOCKER_CONTAINER="c1", DOCKER_WORKDIR=value
+        )
+
+    assert "DOCKER_WORKDIR" in str(excinfo.value)
+
+
+def test_docker_timeout_must_be_at_least_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    _clear_docker_env(monkeypatch)
+
+    with pytest.raises(ValidationError):
+        _isolated_settings(
+            EXEC_BACKEND="docker",
+            DOCKER_CONTAINER="c1",
+            DOCKER_TIMEOUT_S=0,
+        )
+
+
+def test_local_mode_ignores_invalid_docker_fields(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _clear_docker_env(monkeypatch)
+
+    # The docker cross-field checks must only apply when docker is selected.
+    settings = _isolated_settings(
+        EXEC_BACKEND="local",
+        DOCKER_CONTAINER="",
+        DOCKER_WORKDIR="relative",
+    )
+
+    assert settings.EXEC_BACKEND == "local"
+    assert settings.DOCKER_CONTAINER == ""
+    assert settings.DOCKER_WORKDIR == "relative"
 
 
 # ----- model client kwargs -----

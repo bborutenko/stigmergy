@@ -71,9 +71,13 @@ Callers that need the network guarantee must check `sandbox-exec` themselves;
   namespace, no filesystem confinement beyond the working directory and no memory cap.
 - **Authoring only.** Nothing here protects General agents during a dynamic-graph run,
   nor the Planner's `execute` tool. A General instance's `execute` and the Planner's
-  read-only `execute` run on the host via `LocalShellBackend` (working directory at the
-  workspace root, `inherit_env=False` scrubs the environment) and are **not sandboxed**;
-  this is a temporary deviation, and node isolation is planned.
+  read-only `execute` run on the host via `LocalShellBackend` by default (working
+  directory at the workspace root, `inherit_env=False` scrubs the environment) and are
+  **not sandboxed**; this is a temporary deviation, and node isolation is planned. With
+  `STIGMERGY_EXEC_BACKEND=docker`, `execute` instead runs via `docker exec` in an
+  already-running container bind-mounted from the workspace root, while file tools stay
+  on the host; startup checks fail closed. See the README section "Shell execution
+  backends" and `benchmarks/featurebench/README.md`.
 - **Filesystem writes are not confined.** The child's working directory is the workspace,
   but the profile allows the default filesystem policy; code that writes an absolute path
   elsewhere is not stopped by this layer.
@@ -83,8 +87,9 @@ Callers that need the network guarantee must check `sandbox-exec` themselves;
 A container is the documented next step, and is required before shell execution,
 package installation or multi-user access can be safely granted. Shell execution is
 already granted today — the General agent's `execute` and the Planner's read-only
-`execute` — and runs on the host; this is a temporary deviation, and a container-grade
-sandbox for node execution is planned.
+`execute` — and runs on the host by default (or in a configured Docker container when
+`STIGMERGY_EXEC_BACKEND=docker` is set); this is a temporary deviation, and a
+container-grade sandbox for node execution is planned.
 
 ---
 

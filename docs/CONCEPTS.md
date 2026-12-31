@@ -144,14 +144,17 @@ the vocabulary is complete.
 - **Sandbox** — the isolated child process that runs one authoring attempt: `python -I`,
   a scrubbed environment with no API key, CPU and wall-clock limits, and network deny on
   macOS. Isolating dynamic-graph node execution is **(planned)**; a General node's
-  `execute` tool and the Planner's read-only `execute` currently run on the host and
-  are not sandboxed.
+  `execute` tool and the Planner's read-only `execute` run on the host by default and
+  are not sandboxed; with `STIGMERGY_EXEC_BACKEND=docker` they run via `docker exec` in
+  a running container while file tools stay on the host (see README "Shell execution
+  backends").
 - **Skills** — the per-node capability set declared in a `NodeManifest`: a subset of the
   General envelope (`ls`, `read_file`, `write_file`, `edit_file`, `delete`, `glob`, `grep`,
   `execute`, `search`, `fetch_url`, `run_query`; `execute` runs shell commands in the
   workspace and `delete` removes files). They are declared and validated; **restricting
   an instance's actual tools is planned** — every General instance today receives the
-  full default tool set, and `execute` runs on the host, not in a sandbox.
+  full default tool set, and `execute` runs on the host by default (or in a configured
+  Docker container), not in the sandbox.
 
 ---
 

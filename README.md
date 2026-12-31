@@ -71,7 +71,7 @@ pytest.ini
 ## Getting started
 
 ```bash
-uv sync
+uv sync --extra providers
 # fill in API_KEY, API_PROVIDER, PLANNER_MODEL, GENERAL_MODEL, BUILDER_MODEL and JUDGER_MODEL
 # in the repository-root .env
 uv run python src/main.py
@@ -168,6 +168,108 @@ disables rollover entirely: the single file keeps growing past `LOG_MAX_BYTES` w
 Records cover application runs, phase and node progress, routing and retry decisions, and
 handled errors (with tracebacks). The log deliberately does **not** include secrets or API
 keys, goals, prompts or message contents, model payload bodies, or graph source.
+
+## Shell execution backends
+
+The agent's `execute` tool runs on the local host shell through `LocalShellBackend` by
+default. Setting `STIGMERGY_EXEC_BACKEND=docker` redirects **only `execute`** into an
+already-running Docker container whose working directory is a bind mount of the host
+workspace.
+
+### Environment variables
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `STIGMERGY_EXEC_BACKEND` | `local` | `local` (host shell via `LocalShellBackend`) or `docker` (`DockerExecBackend`). Any other value is a settings error. |
+| `STIGMERGY_DOCKER_CONTAINER` | *(empty)* | Container name. Required and must be non-empty in `docker` mode. |
+| `STIGMERGY_DOCKER_WORKDIR` | `/testbed` | Container-side path of the workspace bind mount. Must be an absolute POSIX path other than `/`, with no `..` and no `\`. |
+| `STIGMERGY_DOCKER_TIMEOUT_S` | `120` | Default per-command timeout in seconds. Must be an integer `>= 1`. |
+
+The unprefixed aliases `EXEC_BACKEND`, `DOCKER_CONTAINER`, `DOCKER_WORKDIR` and
+`DOCKER_TIMEOUT_S` (and the lowercase field names) are also accepted. If both are set,
+the prefixed `STIGMERGY_*` name is matched first.
+
+Configuration precedence is: **process environment > repository-root `.env` > defaults**.
+A `.env` in the workspace is never read. `Settings` is constructed when
+`src/config/settings.py` is imported, so these variables must be set **before launching
+the MCP server**; changing them while the server runs has no effect.
+
+### What changes in `docker` mode
+
+- **File tools stay on the host.** `read`, `write`, `edit`, `ls`, `glob`, `grep` and
+  `delete` read and write the host workspace exactly as in local mode.
+- **Only `execute` runs in the container.** The host `WORKSPACE_ROOT` is bind-mounted at
+  `DOCKER_WORKDIR`, so the container and the file tools see the same files.
+- **Path aliasing.** A file-tool path under `DOCKER_WORKDIR` (for example
+  `/testbed/foo.py`) names the same host file as the workspace-relative path (`foo.py`).
+- **Command shape.** Each command is run as an argv list (no host shell is involved):
+
+  ```
+  docker exec --workdir <workdir> <container> timeout -k 5s <timeout> bash -lc <command>
+  ```
+
+  `bash -lc` is used when `bash` exists in the container (so login profile / `.bashrc`,
+  such as `conda activate testbed`, is active); otherwise the backend uses `sh -c`.
+- **Output and timeout.** stdout and stderr are merged (`stderr` lines prefixed with
+  `[stderr] `), truncated past 100 000 bytes with a truncation notice, and a non-zero
+  exit appends `Exit code: <n>`. A command that hits the timeout (default
+  `DOCKER_TIMEOUT_S`, or the `timeout` argument passed to `execute`) returns exit code
+  `124` with a timeout message. GNU `timeout` sends `SIGKILL` 5 seconds after the
+  deadline; the host kills the Docker CLI process group after the timeout plus 10 seconds.
+
+### Startup checks (fail closed)
+
+The backend verifies the environment as it is constructed and raises
+`DockerEnvironmentError` on any failure — there is no silent fallback to the host shell.
+Because the Planner builds its backend at import time, a misconfiguration fails the
+MCP server at startup. Checks run in this order (15 s each):
+
+1. `docker version` — the Docker CLI and daemon are reachable.
+2. `docker inspect <container>` — the container exists, `State.Running` is true, and it
+   has a bind mount whose host source resolves to `WORKSPACE_ROOT` and whose destination
+   is `DOCKER_WORKDIR`.
+3. Nonce round-trip — a probe file written under `WORKSPACE_ROOT` must be readable in
+   the container at `DOCKER_WORKDIR` (then removed from the host).
+4. `timeout --version` — GNU `timeout` must be present in the container (the output must
+   mention `GNU`).
+5. Shell probe — `sh -c "command -v bash || true"`; a non-zero exit is an error, empty
+   output selects `sh -c`.
+
+### Secrets and container lifecycle
+
+- The Docker CLI subprocess receives only this whitelist of host environment variables:
+  `PATH`, `HOME`, `DOCKER_HOST`, `DOCKER_CONTEXT`, `DOCKER_CONFIG`, `DOCKER_TLS_VERIFY`,
+  `DOCKER_CERT_PATH`, `DOCKER_API_VERSION`, `XDG_RUNTIME_DIR`, `TMPDIR`, `SSH_AUTH_SOCK`.
+  `API_KEY` and other host variables are not passed. No `-e` flags are used; the
+  container keeps its own image environment.
+- Stigmergy **does not create, start or stop containers**. The operator (or a benchmark
+  harness) owns the container's lifecycle.
+
+### Example
+
+Start a container with the workspace bind-mounted at `/testbed` (the image must have GNU
+`timeout`; `bash` is optional):
+
+```bash
+docker run -d --name stigmergy-testbed \
+  --mount type=bind,source="$PWD",target=/testbed \
+  --workdir /testbed \
+  <image> sleep infinity
+```
+
+Then launch the MCP server with the workspace and container settings:
+
+```bash
+WORKSPACE_ROOT="$PWD" \
+STIGMERGY_EXEC_BACKEND=docker \
+STIGMERGY_DOCKER_CONTAINER=stigmergy-testbed \
+STIGMERGY_DOCKER_WORKDIR=/testbed \
+STIGMERGY_DOCKER_TIMEOUT_S=120 \
+uv run python src/main.py
+```
+
+The same four variables can go in the repository-root `.env` instead of the command
+line.
 
 ## Run the tests
 

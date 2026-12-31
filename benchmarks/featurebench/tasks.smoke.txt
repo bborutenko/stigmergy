@@ -1,0 +1,3 @@
+# FeatureBench smoke task list (CPU-only, lite split).
+# One instance_id per line; blank lines and '#' comments are ignored.
+Netflix__metaflow.b390a8d4.test_stub_generator.7bf08c98.lv1

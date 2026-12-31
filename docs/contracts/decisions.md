@@ -196,8 +196,10 @@ selections of the same template, not separate classes.
 **Status:** Partially implemented by ADR-10: an isolation boundary exists for the
 Builder's *authoring* step only. Isolation for dynamic-graph node execution is
 **(planned)**. Current deviation: a General node's `execute` tool runs on the host via
-`LocalShellBackend` and is not sandboxed; this is temporary, and container-grade node
-isolation is still required.
+`LocalShellBackend` by default and is not sandboxed (with `STIGMERGY_EXEC_BACKEND=docker`
+it runs via `docker exec` in a running container while file tools stay on the host; see
+the README section "Shell execution backends"); this is temporary, and container-grade
+node isolation is still required.
 **Driven by:** `components/sandbox.md`, `ARCHITECTURE.md` §8.
 
 ### Context
@@ -224,7 +226,8 @@ static graph orchestrates outside the sandbox. Tear-down is unconditional.
 ## ADR-8: The Planner reads the environment but does not execute the plan
 
 **Status:** Accepted; the planner agent is **implemented**. The Planner now has the
-`execute` (host shell) tool and may run read-only inspection commands; the read-only
+`execute` tool (host shell by default, or `docker exec` when `STIGMERGY_EXEC_BACKEND=docker`)
+and may run read-only inspection commands; the read-only
 constraint is enforced by prompt policy, not by the tool layer.
 **Driven by:** `components/planner.md`, `src/planner/prompts.py`.
 
@@ -241,9 +244,10 @@ store is refused and only the Judger may read it) and may **ask a human** (`ask_
 interrupt), but it must not modify files or execute plan steps.
 The Planner's restricted `FilesystemMiddleware` allowlist is
 `PLANNER_FILESYSTEM_TOOLS` (`src/middlewares/filesystem.py`): the six file tools plus `execute`,
-still omitting `delete`. `execute` runs on the host (cwd at the workspace root,
-`inherit_env=False` scrubs the environment); `virtual_mode` restricts only the filesystem
-tools, not the shell. Each agent module calls `ensure_harness_profile()` from
+still omitting `delete`. `execute` runs on the host by default (cwd at the workspace
+root, `inherit_env=False` scrubs the environment), or via `docker exec` in a running
+container when `STIGMERGY_EXEC_BACKEND=docker` is set; `virtual_mode` restricts only the
+filesystem tools, not the shell. Each agent module calls `ensure_harness_profile()` from
 `src/harness.py`, registering the shared provider `HarnessProfile` (disables the
 general-purpose subagent `task`, excludes no tools). The system prompt
 states "You only PLAN" and restricts `execute` to read-only inspection. The Builder and
@@ -345,7 +349,9 @@ code turns the manifest into a LangGraph.
    macOS, so there is no memory limit. A container is the documented next step before
    shell execution, package installation or multi-user use. Current deviation: the
    General agent's `execute` tool (and the Planner's read-only `execute`) is granted and
-   runs on the host via `LocalShellBackend` without a sandbox; a container-grade sandbox
+   runs on the host via `LocalShellBackend` without a sandbox by default; with
+   `STIGMERGY_EXEC_BACKEND=docker` it runs via `docker exec` in a running container
+   (file tools stay on the host, startup checks fail closed). A container-grade sandbox
    for node execution is still planned.
 7. **Build failures are observations, not reports.** A failed attempt is persisted as a
    `BuildFailure` (reason, attempt, repairs, source hash, last rung, codes, detail). It is
