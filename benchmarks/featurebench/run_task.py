@@ -295,6 +295,58 @@ def _container_path_exists(container: Any, path: str) -> bool:
     return result.exit_code == 0
 
 
+def _exec_output_text(result: Any) -> str:
+    output = getattr(result, "output", b"")
+    if isinstance(output, bytes):
+        return output.decode("utf-8", errors="replace")
+    return str(output or "")
+
+
+def configure_git_safe_directory(container: Any, workdir: str) -> None:
+    """Allow root inside the container to operate on a host-owned bind mount.
+
+    On Linux the workspace directory is owned by the host user while FeatureBench
+    runs container commands as root. Git then rejects the bind-mounted repository
+    with "detected dubious ownership", which breaks FeatureBench runtime init.
+    Marking the workdir as a safe directory for the container root avoids that.
+    """
+    result = container.exec_run(
+        ["git", "config", "--global", "--add", "safe.directory", workdir]
+    )
+    if getattr(result, "exit_code", 1) != 0:
+        raise BenchmarkError(
+            f"failed to configure git safe.directory for {workdir}: "
+            f"{_exec_output_text(result).strip()}"
+        )
+
+
+def restore_workspace_ownership(container: Any, workdir: str) -> bool:
+    """Chown the workspace back to the host user before host-side cleanup.
+
+    Container commands run as root and create root-owned files in the bind
+    mount. On Linux the host user cannot copy or delete those files until their
+    ownership is restored.
+    """
+    if not hasattr(os, "getuid") or not hasattr(os, "getgid"):
+        return False
+    uid = os.getuid()
+    gid = os.getgid()
+    ownership = f"{uid}:{gid}"
+    try:
+        result = container.exec_run(["chown", "-R", ownership, workdir])
+    except Exception as exc:  # noqa: BLE001 - cleanup must not mask the run outcome
+        logger.warning("failed to restore workspace ownership to %s: %s", ownership, exc)
+        return False
+    if getattr(result, "exit_code", 1) != 0:
+        logger.warning(
+            "failed to restore workspace ownership to %s: %s",
+            ownership,
+            _exec_output_text(result).strip(),
+        )
+        return False
+    return True
+
+
 def check_post_init_sanity(
     container: Any,
     instance: Any,
@@ -896,6 +948,8 @@ def run_pipeline(args: argparse.Namespace) -> int:
             docker_runtime_config=instance.get_docker_runtime_config(),
         )
 
+        configure_git_safe_directory(container, workdir)
+
         handler = RuntimeHandler(cm, logger)
         init_log = paths.artifacts / "runtime_init.log"
         ok = handler.initialize_runtime(
@@ -930,6 +984,9 @@ def run_pipeline(args: argparse.Namespace) -> int:
         )
         diagnostics["stigmergy_invoke"] = invoke_result
         diagnostics["durations_s"]["invoke"] = invoke_result["duration_s"]
+
+        # Restore host ownership before host-side state copying/removal.
+        restore_workspace_ownership(container, workdir)
 
         # Always move logs out and extract the patch, even if invoke failed.
         diagnostics["stigmergy_state_copied"] = move_stigmergy_state(
@@ -1041,6 +1098,7 @@ def run_pipeline(args: argparse.Namespace) -> int:
         return 1
     finally:
         if container is not None:
+            restore_workspace_ownership(container, workdir)
             try:
                 container.remove(force=True)
             except Exception as cleanup_exc:  # noqa: BLE001 - cleanup must not mask outcome
